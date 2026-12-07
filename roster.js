@@ -2,14 +2,13 @@
    Uses the current site's builds, Enka references, and local-storage workflow. */
 (() => {
   const workspace = document.getElementById('workspace');
-  const main = workspace.querySelector('main');
+  const main = document.getElementById('buildWorkspace');
   const tools = main.querySelector('.tools');
-  const footer = main.querySelector('footer');
   const detail = document.createElement('section');
   detail.id = 'visualDetail';
   detail.hidden = true;
   main.insertBefore(detail, tools);
-  while (detail.nextSibling && detail.nextSibling !== footer) {
+  while (detail.nextSibling) {
     detail.appendChild(detail.nextSibling);
   }
 
@@ -96,13 +95,14 @@
       history.replaceState(null,'',url);
     } catch(e) {}
   }
-  function openAgent(name) {
-    const b = preferred(name);
+  function openAgent(name, buildId = null, edit = false) {
+    const b = buildId ? builds.find(build => build.build_id === buildId) : preferred(name);
     if (!b) return;
     selectedAgent = name;
     selectedBuild = b.build_id;
-    editing = false;
+    editing = edit;
     showingRoster = false;
+    showEquipmentView('agents', false);
     updateUrl(b.agent_id);
     agentList();
     render();
@@ -176,9 +176,10 @@
       node.onclick=()=>openAgent(node.dataset.agent);
     });
   };
-  openAccount = function(uid,incoming,options={}) {
+  openAccount = function(uid,data,options={}) {
+    if(options.keepView) return originalOpenAccount(uid,data,options);
     showingRoster = true;
-    const result = originalOpenAccount(uid,incoming,options);
+    const result = originalOpenAccount(uid,data,options);
     const target = new URL(location.href).searchParams.get('agent');
     if(target) {
       const match = builds.find(b=>String(b.agent_id)===target);
@@ -186,6 +187,7 @@
     }
     return result;
   };
+  window.openAgentBuild = openAgent;
   document.getElementById('rosterCards').addEventListener('click',e=>{
     const tile=e.target.closest('[data-choose]');if(tile)openAgent(tile.dataset.choose);
   });

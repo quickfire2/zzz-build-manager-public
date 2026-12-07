@@ -1,0 +1,200 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Equipment = require('../equipment.js');
+const ScannerImport = require('../scanner.js');
+
+function item(uid, level = 15, slot = 1) {
+  return {
+    uid, level, slot, rarity: 'S', set: 'Woodpecker Electro', set_id: 31000,
+    main: [{stat: 'HP', property_id: 11103, kind: 'flat', value: level === 15 ? 2200 : 2090}],
+    substats: [{stat: 'CRIT Rate', property_id: 20103, kind: 'pct', value: 4.8, rolls: 2},
+      {stat: 'CRIT DMG', property_id: 21103, kind: 'pct', value: 9.6, rolls: 2}],
+    locked: false, trash: false
+  };
+}
+
+function build(agent, discs, own = {}) {
+  return {agent_id: agent, agent: 'Agent ' + agent, equipmentVisible: true, discs, ...own};
+}
+
+const summarize = () => ({stats: [['HP', 12000]], bonuses: []});
+
+test('only live showcase observations confirm ownership and missing items become last known', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(123, 14)])], 100);
+  assert.equal(Equipment.ownership(state, 'enka:123').agentId, 1);
+  assert.equal(Equipment.ownership(state, 'enka:123').status, 'occupied');
+
+  Equipment.observeShowcase(state, [build(2, [item(123)])], 200);
+  const moved = Equipment.ownership(state, 'enka:123');
+  assert.equal(moved.agentId, 2);
+  assert.equal(moved.previousAgentId, 1);
+  assert.equal(moved.transferredAt, 200);
+  assert.equal(state.discs['enka:123'].level, 15);
+  assert.equal(Object.keys(state.discs).length, 1);
+
+  Equipment.seedSnapshots(state, [build(1, [item(123, 14), item(789)])], 300);
+  Equipment.observeShowcase(state, [build(1, [item(123, 14)])], 150);
+  Equipment.observeShowcase(state, [build(2, [])], 310);
+  assert.equal(state.discs['enka:123'].level, 15);
+  assert.equal(Equipment.ownership(state, 'enka:123').status, 'last-known');
+  assert.equal(Equipment.ownership(state, 'enka:123').agentId, 2);
+  assert.equal(Equipment.ownership(state, 'enka:789').status, 'unknown');
+});
+
+test('explicit in-game verification is separate from Enka and later equipment supersedes it', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(123)])], 100);
+  Equipment.verifyUnequipped(state, 'enka:123', 200, true);
+  assert.deepEqual(Equipment.ownership(state, 'enka:123'), {status: 'available', lastAgentId: 1, at: 200});
+  assert.equal(Equipment.borrowingCandidates(state, 1).length, 1);
+  Equipment.reserve(state, 'enka:123', 1, 205);
+  assert.equal(Equipment.borrowingCandidates(state, 1).length, 0);
+  assert.equal(state.discs['enka:123'].locked, false);
+  Equipment.observeShowcase(state, [build(2, [item(123)])], 210);
+  assert.equal(Equipment.ownership(state, 'enka:123').status, 'occupied');
+  assert.equal(Equipment.reservation(state, 'enka:123'), 1);
+});
+
+test('normalizes Chinese and English scanner exports with consistent stat identities', () => {
+  const lookup = {
+    discs: {31000: 'Woodpecker Electro'},
+    properties: {
+      11103: {name: 'HP', unit: 'flat'},
+      20103: {name: 'CRIT Rate', unit: 'pct'},
+      21103: {name: 'CRIT DMG', unit: 'pct'}
+    }
+  };
+  const sub = {20103: 240, 21103: 480};
+  const zh = {'序号': 20, '名称': '啄木鸟电音', '槽位': 1, '品质': 'S', '等级': 15, '最大等级': 15,
+    '主属性': {'生命值': '２，２００'}, '副属性': [{'暴击伤害': '9,60％'}, {'暴击率': '4.80%'}]};
+  const en = {scanNumber: 20, set: 'Woodpecker Electro', slot: 'I', rarity: 'S', level: '+15',
+    mainStat: {HP: 2200}, subStats: [{'CRIT Rate': '4.8%'}, {'CRIT DMG': '9.6%'}]};
+  const {rows, invalid} = ScannerImport.read({discs: [zh, en, {}]}, lookup, sub);
+  assert.deepEqual(invalid, [3]);
+  assert.equal(rows[0].scanNumber, '20');
+  assert.equal(rows[0].maxLevel, 15);
+  assert.equal(rows[0].substats[0].rolls, 2);
+  assert.equal(rows[0].uid, null);
+  assert.equal(Equipment.fingerprint(rows[0]), Equipment.fingerprint(rows[1]));
+  assert.equal(Equipment.fingerprint(rows[0]), Equipment.fingerprint(item(123)));
+});
+
+test('repeated scan imports are idempotent and identical discs stay distinct', () => {
+  const state = Equipment.hydrate();
+  const scanned = [item(null), item(null)];
+  assert.equal(Equipment.importScan(state, scanned, 'scan-a', 100).added, 2);
+  assert.deepEqual(Equipment.importScan(state, scanned, 'scan-a', 110), {duplicate: true});
+  const [first, second] = Object.keys(state.discs);
+  assert.notEqual(first, second);
+  assert.throws(() => Equipment.reconcile(state, first, second));
+  Equipment.observeShowcase(state, [build(1, [item(456)])], 120);
+  assert.equal(Object.keys(state.discs).length, 3);
+  assert.equal(Equipment.matchingChoices(state, first).length, 1);
+  Equipment.reconcile(state, first, 'enka:456');
+  assert.equal(Equipment.resolve(state, first), 'enka:456');
+  assert.equal(Object.keys(state.discs).length, 2);
+  assert.equal(Equipment.matchingChoices(state, second).length, 0);
+});
+
+test('exact scan matches keep Enka identity, and late UID assignment keeps saved references', () => {
+  const state = Equipment.hydrate();
+  Equipment.importScan(state, [item(null)], 'scan-a', 100);
+  const [id] = Object.keys(state.discs);
+  const loadout = Equipment.saveLoadout(state, build(2, [{...item(null), inventoryRef: id}]),
+    {name: 'Borrowed'}, summarize, 110);
+  Equipment.reserve(state, id, 2, 115);
+  Equipment.observeShowcase(state, [build(1, [item(456)])], 120);
+  assert.equal(Equipment.resolve(state, loadout.discRefs[0]), 'enka:456');
+  assert.equal(Equipment.reservation(state, 'enka:456'), 2);
+  const result = Equipment.importScan(state, [item(null)], 'scan-b', 125);
+  assert.equal(result.matched, 1);
+  assert.equal(Object.keys(state.discs).length, 1);
+});
+
+test('ambiguous overlapping scans are staged for one-to-one reconciliation', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(111)]), build(2, [item(222)])], 100);
+  const result = Equipment.importScan(state, [item(null), item(null)], 'scan-a', 110);
+  assert.equal(result.ambiguous, 2);
+  const [first, second] = Object.keys(state.discs).filter(id => id.startsWith('local:'));
+  Equipment.reconcile(state, first, 'enka:111');
+  assert.deepEqual(Equipment.matchingChoices(state, second).map(disc => disc.key), ['enka:222']);
+  Equipment.reconcile(state, second, 'enka:222');
+  assert.equal(Object.keys(state.discs).length, 2);
+});
+
+test('a refresh cannot merge a second scanner copy from the same scan', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(456)])], 50);
+  Equipment.importScan(state, [item(null), item(null)], 'scan-a', 100);
+  const [first, second] = Object.keys(state.discs).filter(id => id.startsWith('local:'));
+  Equipment.reconcile(state, first, 'enka:456');
+  Equipment.observeShowcase(state, [build(1, [item(456)])], 120);
+  assert.ok(state.discs[second]);
+  assert.equal(Object.keys(state.discs).length, 2);
+});
+
+test('two agents can save the same disc and detect a simultaneous conflict', () => {
+  const state = Equipment.hydrate();
+  const original = build(1, [item(456, 14)]);
+  Equipment.observeShowcase(state, [original], 100);
+  const a = Equipment.saveLoadout(state, original, {name: 'Original'}, summarize, 110);
+  Equipment.preferLoadout(state, a.id, 111);
+  const duplicate = Equipment.duplicateLoadout(state, a.id, 112);
+  assert.equal(duplicate.preferred, false);
+  const b = Equipment.saveLoadout(state, build(2, [item(456, 14)]), {name: 'Borrowed'}, summarize, 120);
+  assert.equal(Equipment.findConflicts(state, [a,b]).discs.get('enka:456').length, 2);
+
+  Equipment.observeShowcase(state, [build(2, [item(456)])], 150);
+  assert.equal(Equipment.ownership(state, 'enka:456').agentId, 2);
+  assert.equal(a.build.discs[0].level, 14);
+  assert.equal(b.discRefs.length, 6);
+  assert.deepEqual(a.stats, [['HP', 12000]]);
+  assert.equal(a.preferred, true);
+});
+
+test('checklists preserve donor and receiver originals and keep reports separate', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1,[item(111)]), build(2,[item(222)])], 100);
+  const loadout = Equipment.saveLoadout(state, build(1,[item(222)]), {name: 'Trial'}, summarize, 200);
+  const plan = Equipment.createPlan(state, loadout, 210);
+  const moves = steps => steps.map(step => [step.discId, step.from, step.to]);
+  assert.deepEqual(moves(plan.forward), [['enka:111',1,null],['enka:222',2,1]]);
+  assert.deepEqual(moves(plan.restore), [['enka:222',1,2],['enka:111',null,1]]);
+  plan.completed[plan.forward[1].id] = 220;
+  assert.equal(Equipment.ownership(state, 'enka:222').agentId, 2);
+  Equipment.observeShowcase(state, [build(1, [item(222)])], 230);
+  assert.equal(Equipment.ownership(state, 'enka:222').agentId, 1);
+  assert.deepEqual(moves(plan.restore), [['enka:222',1,2],['enka:111',null,1]]);
+});
+
+test('backup merges respect recency and restore equipment, reservations and loadouts', () => {
+  const old = Equipment.hydrate();
+  Equipment.observeShowcase(old,[build(1,[item(456,14)])],100);
+  const loadout = Equipment.saveLoadout(old, build(1,[item(456,14)]), {name: 'Saved'}, summarize, 130);
+  Equipment.reserve(old,'enka:456',1,140);
+  const current = Equipment.hydrate();
+  Equipment.observeShowcase(current,[build(2,[item(456)])],200);
+  Equipment.mergeBackup(current, JSON.parse(JSON.stringify(old)));
+  assert.equal(Equipment.ownership(current,'enka:456').agentId,2);
+  assert.equal(current.discs['enka:456'].level,15);
+  assert.equal(Equipment.reservation(current,'enka:456'),1);
+  assert.equal(current.loadouts[loadout.id].build.discs[0].level,14);
+});
+
+test('a reported original slot and donor produce a reverse checklist when they are outside the showcase', () => {
+  const state = Equipment.hydrate();
+  Equipment.importScan(state, [item(null, 14), item(null)], 'first', 100);
+  const [original, borrowed] = Object.keys(state.discs);
+  const loadout = Equipment.saveLoadout(state, build(1,[{...item(null), inventoryRef: borrowed}]),
+    {name: 'Trial'}, summarize, 200);
+  const plan = Equipment.createPlan(state, loadout, 210);
+  assert.equal(plan.restore[0].unknownDestination, true);
+  Equipment.recordOrigin(plan,plan.forward[0].id,'available');
+  Equipment.recordOriginalDisc(state,plan,1,original);
+  assert.deepEqual(plan.restore.map(step=>[step.discId,step.from,step.to,step.unknownDestination]),
+    [[borrowed,1,null,false],[original,null,1,undefined]]);
+  assert.equal(Equipment.ownership(state,borrowed).status,'unknown');
+  assert.equal(Equipment.ownership(state,original).status,'unknown');
+});

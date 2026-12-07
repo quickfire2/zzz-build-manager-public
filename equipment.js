@@ -1,0 +1,464 @@
+/* Account-local equipment, independent of the DOM and the build editor. */
+const Equipment = (() => {
+  const slots = [1, 2, 3, 4, 5, 6];
+  const copy = value => structuredClone(value);
+  const map = value => Object.assign(Object.create(null), value);
+  const newId = () => globalThis.crypto?.randomUUID?.() ??
+    Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const localId = () => 'local:' + newId();
+  const enkaId = uid => /^[1-9]\d*$/.test(String(uid ?? '')) ? 'enka:' + uid : null;
+  const textKey = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[\s’'_-]/g, '');
+
+  function hydrate(data = {}) {
+    data = data || {};
+    return {
+      version: 1,
+      discs: map(data.discs),
+      aliases: map(data.aliases),
+      owners: map(data.owners),
+      reservations: map(data.reservations),
+      showcaseAt: Number(data.showcaseAt) || 0,
+      layouts: map(data.layouts),
+      scannerImports: map(data.scannerImports),
+      loadouts: map(data.loadouts),
+      plans: map(data.plans)
+    };
+  }
+
+  function resolve(state, id) {
+    if (!id) return null;
+    const seen = new Set();
+    while (state.aliases[id] && !seen.has(id)) {
+      seen.add(id);
+      id = state.aliases[id];
+    }
+    return id;
+  }
+
+  function reference(state, disc) {
+    const id = resolve(state, disc?.inventoryRef || enkaId(disc?.uid));
+    return state.discs[id] ? id : null;
+  }
+
+  function fingerprint(disc) {
+    function statKey(stat) {
+      const value = Number(stat.value);
+      return [Number(stat.property_id) || textKey(stat.stat), stat.kind,
+        Number.isFinite(value) ? Math.round(value * 100) / 100 : null];
+    }
+    if (!disc?.main?.length || !Array.isArray(disc.substats)) return null;
+    return JSON.stringify([
+      Number(disc.set_id) || textKey(disc.set), Number(disc.slot), disc.rarity, Number(disc.level),
+      disc.main.map(statKey).sort(), disc.substats.map(statKey).sort()
+    ]);
+  }
+
+  function indexByStats(discs) {
+    const index = new Map();
+    for (const disc of discs) {
+      const key = fingerprint(disc);
+      if (!key) continue;
+      const group = index.get(key) || [];
+      group.push(disc);
+      index.set(key, group);
+    }
+    return index;
+  }
+
+  function addDisc(state, id, disc, source, at) {
+    state.discs[id] = {...copy(disc), key: id, inventoryRef: id, source, updatedAt: at,
+      uid: enkaId(disc.uid) ? String(disc.uid) : null};
+    return id;
+  }
+
+  function seedSnapshots(state, builds, at) {
+    for (const build of builds) {
+      // Older editor versions could leave a real UID on hypothetical disc edits.
+      if (!build.origin && build.source && build.source !== 'Enka public data') continue;
+      if (build.origin === 'editor') continue;
+      for (const disc of build.discs) {
+        const id = enkaId(disc.uid);
+        if (id && !state.discs[id]) addDisc(state, id, disc, 'Enka snapshot', at);
+      }
+    }
+  }
+
+  function ownership(state, id) {
+    const record = state.owners[resolve(state, id)] || {};
+    if (record.unequippedAt && record.unequippedAt > (record.at || 0)) {
+      return {status: 'available', lastAgentId: record.agentId, at: record.unequippedAt};
+    }
+    if (!record.agentId) return {status: 'unknown'};
+    return {...record, status: record.at === state.showcaseAt ? 'occupied' : 'last-known'};
+  }
+
+  function verifyUnequipped(state, id, at, verified) {
+    id = resolve(state, id);
+    const record = state.owners[id] ||= {};
+    record.unequippedAt = verified ? at : 0;
+    record.verificationEditedAt = at;
+  }
+
+  function reservation(state, id) {
+    return state.reservations[resolve(state, id)]?.agentId || null;
+  }
+
+  function reserve(state, id, agentId, at) {
+    state.reservations[resolve(state, id)] = {agentId: Number(agentId) || null, at};
+  }
+
+  function mergeOwnerRecords(a = {}, b = {}) {
+    const recent = (a.at || 0) >= (b.at || 0) ? a : b;
+    const verification = (a.verificationEditedAt || 0) >= (b.verificationEditedAt || 0) ? a : b;
+    return {...recent, unequippedAt: verification.unequippedAt,
+      verificationEditedAt: verification.verificationEditedAt};
+  }
+
+  function shareScan(a, b) {
+    return (a.scanBatches || []).some(batch => b.scanBatches?.includes(batch));
+  }
+
+  function mergeDisc(state, from, to) {
+    from = resolve(state, from);
+    to = resolve(state, to);
+    const item = state.discs[from];
+    const kept = state.discs[to];
+    if (!item || !kept || from === to || item.uid) throw Error('Choose a scanner copy and a different disc.');
+    if (shareScan(item, kept)) throw Error('These discs were separate rows in the same scan.');
+    const fromReservation = reservation(state, from);
+    const toReservation = reservation(state, to);
+    if (fromReservation && toReservation && fromReservation !== toReservation) {
+      throw Error('These discs have different reservations. Clear one before matching them.');
+    }
+    if (fromReservation && !toReservation) state.reservations[to] = state.reservations[from];
+    state.owners[to] = mergeOwnerRecords(state.owners[to], state.owners[from]);
+    kept.scanBatches = [...new Set([...(kept.scanBatches || []), ...(item.scanBatches || [])])];
+    if ((item.scannedAt || 0) > (kept.scannedAt || 0)) {
+      kept.scannedAt = item.scannedAt;
+      kept.scanNumber = item.scanNumber;
+    }
+    kept.locked ??= item.locked;
+    kept.trash ??= item.trash;
+    state.aliases[from] = to;
+    delete state.discs[from];
+    delete state.reservations[from];
+    delete state.owners[from];
+    return to;
+  }
+
+  function matchingChoices(state, id, index = indexByStats(Object.values(state.discs))) {
+    const disc = state.discs[id];
+    if (!disc || disc.uid || disc.source !== 'Scanner') return [];
+    return (index.get(fingerprint(disc)) || []).filter(candidate =>
+      candidate.key !== id && candidate.source !== 'Build editor' && !shareScan(disc, candidate));
+  }
+
+  function reconcile(state, id, target) {
+    if (target && !matchingChoices(state, id).some(candidate => candidate.key === target)) {
+      throw Error('This match is no longer available.');
+    }
+    if (target) return mergeDisc(state, id, target);
+    if (!state.discs[id] || state.discs[id].uid) throw Error('This scanner disc is no longer available.');
+    state.discs[id].match = 'separate';
+    return id;
+  }
+
+  function autoMatchShowcase(state, observed) {
+    const index = indexByStats(Object.values(state.discs).filter(disc => disc.source !== 'Build editor'));
+    for (const group of index.values()) {
+      if (group.length !== 2) continue;
+      const confirmed = group.find(disc => disc.uid && observed.has(disc.key));
+      const scanned = group.find(disc => disc.source === 'Scanner' && !disc.uid && disc.match !== 'separate');
+      if (!confirmed || !scanned || shareScan(confirmed, scanned)) continue;
+      const a = reservation(state, scanned.key);
+      const b = reservation(state, confirmed.key);
+      if (a && b && a !== b) continue;
+      mergeDisc(state, scanned.key, confirmed.key);
+    }
+  }
+
+  function observeShowcase(state, builds, at) {
+    if (at <= state.showcaseAt) return;
+    const observed = new Map();
+    for (const build of builds) {
+      if (!build.equipmentVisible) continue;
+      const agentId = Number(build.agent_id);
+      const previous = state.layouts[agentId];
+      const layout = slots.map(() => null);
+      for (const disc of build.discs) {
+        const previousId = resolve(state, previous?.slots[disc.slot - 1]);
+        const sameAnonymous = previousId && !state.discs[previousId]?.uid &&
+          fingerprint(state.discs[previousId]) === fingerprint(disc);
+        const id = enkaId(disc.uid) || (sameAnonymous ? previousId : localId());
+        disc.inventoryRef = id;
+        layout[disc.slot - 1] = id;
+        if (!observed.has(id)) observed.set(id, []);
+        observed.get(id).push({disc, agentId});
+      }
+      state.layouts[agentId] = {at, slots: layout};
+    }
+    state.showcaseAt = at;
+    const uniqueObservations = new Set();
+    for (const [id, entries] of observed) {
+      // A duplicated UID with contradictory placements is unusable as ownership evidence.
+      if (entries.length !== 1) continue;
+      const [{disc, agentId}] = entries;
+      const prior = state.discs[id];
+      addDisc(state, id, {...prior, ...disc, locked: disc.locked ?? prior?.locked,
+        trash: disc.trash ?? prior?.trash}, 'Enka showcase', at);
+      const record = state.owners[id] || {};
+      if (record.at && record.at >= at) continue;
+      const transferred = record.agentId && record.agentId !== agentId;
+      state.owners[id] = {...record, agentId, at,
+        previousAgentId: transferred ? record.agentId : record.previousAgentId,
+        transferredAt: transferred ? at : record.transferredAt};
+      uniqueObservations.add(id);
+    }
+    autoMatchShowcase(state, uniqueObservations);
+  }
+
+  function attachScan(disc, row, batch, at) {
+    disc.scanBatches = [...new Set([...(disc.scanBatches || []), batch])];
+    if ((disc.scannedAt || 0) <= at) {
+      disc.scannedAt = at;
+      disc.scanNumber = row.scanNumber;
+      disc.maxLevel ??= row.maxLevel;
+    }
+    disc.locked ??= row.locked;
+    disc.trash ??= row.trash;
+  }
+
+  function importScan(state, rows, batch, at) {
+    if (state.scannerImports[batch]) return {duplicate: true};
+    const existing = indexByStats(Object.values(state.discs).filter(disc => disc.source !== 'Build editor'));
+    const grouped = indexByStats(rows);
+    const result = {matched: 0, added: 0, ambiguous: 0};
+    for (const [key, group] of grouped) {
+      const candidates = existing.get(key) || [];
+      if (group.length === 1 && candidates.length === 1 && candidates[0].match !== 'pending') {
+        attachScan(candidates[0], group[0], batch, at);
+        result.matched++;
+        continue;
+      }
+      for (const row of group) {
+        const id = addDisc(state, localId(), row, 'Scanner', at);
+        const disc = state.discs[id];
+        attachScan(disc, row, batch, at);
+        if (candidates.length) {
+          disc.match = 'pending';
+          result.ambiguous++;
+        } else {
+          result.added++;
+        }
+      }
+    }
+    state.scannerImports[batch] = at;
+    return result;
+  }
+
+  function saveLoadout(state, build, details, summarize, at, id = newId()) {
+    const buildSnapshot = copy(build);
+    const discRefs = slots.map(slot => {
+      const disc = buildSnapshot.discs.find(item => item.slot === slot);
+      if (!disc) return null;
+      let key = reference(state, disc);
+      if (!disc.inventoryRef && key && build.origin === 'editor' &&
+          fingerprint(state.discs[key]) !== fingerprint(disc)) key = null;
+      if (!key) {
+        // A speculative disc in a manual build has its own identity.
+        disc.uid = null;
+        key = addDisc(state, localId(), disc, 'Build editor', at);
+      }
+      disc.inventoryRef = key;
+      build.discs.find(item => item.slot === slot).inventoryRef = key;
+      return key;
+    });
+    const original = state.loadouts[id];
+    const {stats, bonuses} = summarize(buildSnapshot);
+    const loadout = {id, agentId: Number(build.agent_id), name: details.name,
+      notes: details.notes, discRefs, build: buildSnapshot, stats, bonuses,
+      createdAt: original?.createdAt || at, modifiedAt: at, preferred: original?.preferred || false};
+    state.loadouts[id] = loadout;
+    return loadout;
+  }
+
+  function duplicateLoadout(state, id, at) {
+    const original = state.loadouts[id];
+    const duplicate = {...copy(original), id: newId(), name: original.name + ' (copy)',
+      preferred: false, createdAt: at, modifiedAt: at};
+    state.loadouts[duplicate.id] = duplicate;
+    return duplicate;
+  }
+
+  function preferLoadout(state, id, at) {
+    const chosen = state.loadouts[id];
+    for (const loadout of Object.values(state.loadouts)) {
+      if (loadout.agentId !== chosen.agentId) continue;
+      const preferred = loadout.id === id ? !chosen.preferred : false;
+      if (loadout.preferred !== preferred) {
+        loadout.preferred = preferred;
+        loadout.modifiedAt = at;
+      }
+    }
+  }
+
+  function borrowingCandidates(state, slot) {
+    return Object.values(state.discs).filter(disc => disc.slot === slot && !disc.trash &&
+      disc.match !== 'pending' && !reservation(state, disc.key) &&
+      ownership(state, disc.key).status === 'available');
+  }
+
+  function loadoutReferences(state, loadout) {
+    return loadout.discRefs.map(id => resolve(state, id));
+  }
+
+  function findConflicts(state, selections) {
+    const discs = new Map();
+    const agents = new Map();
+    const engines = new Map();
+    function add(map, id, selection) {
+      if (!id) return;
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(selection);
+    }
+    for (const selection of selections) {
+      add(agents, selection.agentId, selection);
+      add(engines, enkaId(selection.weapon?.uid), selection);
+      for (const id of new Set(loadoutReferences(state, selection))) add(discs, id, selection);
+    }
+    return {discs, agents, engines};
+  }
+
+  function checklistRows(plan) {
+    const removes = [];
+    const equips = [];
+    for (const slot of slots) {
+      const original = plan.originals[slot - 1];
+      const target = plan.targets[slot - 1];
+      if (original && target && original.discId === target.discId) {
+        if (original.status !== 'occupied' && original.status !== 'reported') {
+          equips.push({...target, id: 'check-' + slot, from: plan.agentId,
+            to: plan.agentId, fromStatus: 'last-known', verifyOnly: true});
+        }
+        continue;
+      }
+      if (original) removes.push({...original, id: 'remove-' + slot,
+        from: plan.agentId, to: null, fromStatus: original.status, remove: true});
+      if (target) equips.push({...target, id: 'equip-' + slot, to: plan.agentId});
+    }
+    plan.forward = [...removes, ...equips];
+    plan.restore = plan.forward.slice().reverse().filter(step => !step.verifyOnly).map(step => ({
+      discId: step.discId, from: step.to, to: step.from, fromStatus: 'planned',
+      disc: step.disc, id: 'restore-' + step.id, forwardId: step.id,
+      destinationStatus: step.fromStatus, unknownDestination: step.unknownOrigin
+    }));
+  }
+
+  function createPlan(state, loadout, at) {
+    const agentId = loadout.agentId;
+    const layout = state.layouts[agentId];
+    const originals = slots.map(slot => {
+      const discId = resolve(state, layout?.slots[slot - 1]);
+      const owner = ownership(state, discId);
+      if (!discId || owner.status === 'available' || (owner.agentId && owner.agentId !== agentId)) return null;
+      return {discId, disc: copy(state.discs[discId]), status: owner.status};
+    });
+    const targets = slots.map(slot => {
+      const discId = resolve(state, loadout.discRefs[slot - 1]);
+      if (!discId) return null;
+      const owner = ownership(state, discId);
+      const disc = copy(state.discs[discId] || loadout.build.discs.find(d => d.slot === slot));
+      if (owner.status === 'occupied' && owner.agentId === agentId) {
+        originals[slot - 1] = {discId, disc, status: 'occupied'};
+      }
+      return {discId, disc, from: owner.agentId || null, fromStatus: owner.status, unknownOrigin: owner.status === 'unknown'};
+    });
+    const plan = {id: newId(), at, loadoutName: loadout.name, agentId, originals, targets,
+      layoutStatus: !layout ? 'unknown' : layout.at !== state.showcaseAt ? 'last-known' : 'occupied',
+      completed: {}};
+    checklistRows(plan);
+    state.plans[plan.id] = plan;
+    return plan;
+  }
+
+  function recordOrigin(plan, stepId, value) {
+    const step = plan.forward.find(row => row.id === stepId);
+    const target = plan.targets.find(row => row?.discId === step?.discId);
+    if (!step || !target || plan.completed[stepId]) return;
+    target.from = Number(value) || null;
+    target.fromStatus = target.from ? 'reported' : value === 'available' ? 'reported-available' : 'unknown';
+    target.unknownOrigin = !value;
+    checklistRows(plan);
+  }
+
+  function recordOriginalDisc(state, plan, slot, discId) {
+    if (Object.keys(plan.completed).length) throw Error('Clear completed steps before changing the original equipment.');
+    const disc = state.discs[resolve(state, discId)];
+    if (discId && (!disc || disc.slot !== slot)) throw Error('Choose a disc that fits this slot.');
+    if (disc && plan.targets[slot - 1] && resolve(state, plan.targets[slot - 1].discId) === disc.key) {
+      // Keep the canonical identity if it was reconciled after the plan was created.
+      plan.targets[slot - 1].discId = disc.key;
+    }
+    plan.originals[slot - 1] = disc ? {discId: disc.key, disc: copy(disc), status: 'reported'} : null;
+    checklistRows(plan);
+  }
+
+  function mergeBackup(state, backup) {
+    const incoming = hydrate(copy(backup));
+    for (const [id, disc] of Object.entries(incoming.discs)) {
+      const existing = state.discs[resolve(state, id)];
+      if (!existing) {
+        state.discs[id] = disc;
+        continue;
+      }
+      const newer = (disc.updatedAt || 0) > (existing.updatedAt || 0);
+      const updateStats = newer && (existing.source !== 'Enka showcase' || disc.source === 'Enka showcase');
+      if (updateStats && existing.key === id) Object.assign(existing, disc, {
+        scanBatches: [...new Set([...(existing.scanBatches || []), ...(disc.scanBatches || [])])]
+      });
+      else existing.scanBatches = [...new Set([...(existing.scanBatches || []), ...(disc.scanBatches || [])])];
+    }
+    for (const [id, target] of Object.entries(incoming.aliases)) {
+      const to = resolve(state, resolve(incoming, target));
+      if (id === to || state.aliases[id] || !state.discs[to]) continue;
+      if (state.discs[id]) {
+        try { mergeDisc(state, id, to); } catch { /* Keep both when a prior match conflicts with local data. */ }
+      } else {
+        state.aliases[id] = to;
+      }
+    }
+    for (const [id, owner] of Object.entries(incoming.owners)) {
+      const key = resolve(state, id);
+      state.owners[key] = mergeOwnerRecords(state.owners[key], owner);
+    }
+    for (const [id, record] of Object.entries(incoming.reservations)) {
+      const key = resolve(state, id);
+      if (record.at > (state.reservations[key]?.at || 0)) state.reservations[key] = record;
+    }
+    for (const [id, layout] of Object.entries(incoming.layouts)) {
+      if (layout.at > (state.layouts[id]?.at || 0)) state.layouts[id] = layout;
+    }
+    state.showcaseAt = Math.max(state.showcaseAt, incoming.showcaseAt);
+    Object.assign(state.scannerImports, incoming.scannerImports);
+    for (const [id, loadout] of Object.entries(incoming.loadouts)) {
+      if (loadout.modifiedAt > (state.loadouts[id]?.modifiedAt || 0)) state.loadouts[id] = loadout;
+    }
+    const preferred = new Set();
+    for (const loadout of Object.values(state.loadouts).sort((a, b) => b.modifiedAt - a.modifiedAt)) {
+      if (!loadout.preferred) continue;
+      if (preferred.has(loadout.agentId)) loadout.preferred = false;
+      preferred.add(loadout.agentId);
+    }
+    for (const [id, plan] of Object.entries(incoming.plans)) {
+      if (!state.plans[id] || (plan.modifiedAt || plan.at) > (state.plans[id].modifiedAt || state.plans[id].at)) {
+        state.plans[id] = plan;
+      }
+    }
+  }
+
+  return {slots, newId, enkaId, textKey, hydrate, resolve, reference, fingerprint, indexByStats,
+    seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase,
+    importScan, matchingChoices, reconcile, saveLoadout, duplicateLoadout, preferLoadout,
+    borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
+})();
+if (typeof module !== 'undefined') module.exports = Equipment;
