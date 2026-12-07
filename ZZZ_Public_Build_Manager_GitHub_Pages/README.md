@@ -5,7 +5,7 @@ This project starts without **any bundled player builds**. Visitors enter their 
 ## Host on GitHub Pages
 
 1. Make a public GitHub repository.
-2. Upload `index.html` to the repository root.
+2. Keep `index.html` and the site’s JavaScript and CSS files together in the repository root.
 3. In **Settings → Pages**, select **Deploy from a branch**, `main`, `/(root)` and Save.
 4. Your site will appear at `https://YOUR_USERNAME.github.io/REPO_NAME/`.
 
@@ -34,7 +34,7 @@ The Worker accepts **only public Enka UID and saved-build GET requests**. It doe
 - Switch UID without mixing builds.
 - Adjust agent level, Mindscape, Core Skill, skills, W-Engine, disc set, main stat, and substat rolls.
 - Preview approximate character stats where Enka's reference files are available.
-- Export/import one account's current builds as a JSON backup.
+- Export or import one account’s builds, disc inventory, loadouts, reservations and checklists as a JSON backup.
 - Start an empty local account for any UID and manually add agents, even when Enka's API is unavailable.
 
 ## Important limitations

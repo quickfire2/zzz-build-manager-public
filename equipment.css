@@ -1,0 +1,161 @@
+.app > main { min-width: 0; }
+#workspace.equipment-mode { display: block; max-width: 1480px; margin: auto; }
+#workspace.equipment-mode > nav { display: none; }
+.workspace-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.workspace-views [aria-pressed="true"],
+.loadout-entry[aria-pressed="true"],
+.checklist-directions [aria-pressed="true"] {
+  border-color: #82bada;
+  background: #294f70;
+}
+.account-actions { margin-bottom: 20px; }
+.account-actions .hint { margin-left: auto; }
+.equipment-heading, .equipment-list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.equipment-heading { margin: 24px 0 12px; }
+.equipment-heading h2, .equipment-list-heading h3 { margin: 0; }
+.equipment-heading h2 { font-size: clamp(24px, 4vw, 34px); }
+.equipment-heading p, .equipment-list-heading p { margin: 4px 0; }
+.equipment-list-heading { margin-bottom: 12px; }
+.equipment-legend, .equipment-ownership { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.equipment-legend { margin: 10px 0 14px; }
+.equipment-ownership { margin-top: 6px; }
+.equipment-ref { margin: 4px 0; }
+.equipment-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 8px;
+  color: #d7e4f1;
+  background: #243246;
+  border: 1px solid #65768b;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-available { color: #b8f2ce; background: #163a32; border-color: #497c62; }
+.status-occupied { color: #b9ebff; background: #17374b; border-color: #4b7f9a; }
+.status-last-known, .status-reported { color: #ffe3a3; background: #40341e; border-color: #917348; }
+.status-reserved { color: #e6d7ff; background: #382d53; border-color: #8269a8; }
+.status-pending, .status-conflict { color: #ffd7df; background: #482632; border-color: #a15c6e; }
+.equipment-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+#equipmentWorkspace label, .inventory-picker label, .loadout-dialog label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--mut);
+  font-size: 12px;
+  gap: 4px;
+}
+#equipmentWorkspace input:not([type="checkbox"]), #equipmentWorkspace select,
+.loadout-dialog input, .loadout-dialog textarea {
+  min-width: 0;
+  max-width: 100%;
+  background: #101d2b;
+  color: var(--t);
+  border: 1px solid #50677e;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 14px;
+  padding: 8px;
+}
+#equipmentWorkspace input:focus-visible, #equipmentWorkspace select:focus-visible,
+.loadout-dialog input:focus-visible, .loadout-dialog textarea:focus-visible, .equipment-reconcile summary:focus-visible {
+  outline: 2px solid var(--a);
+  outline-offset: 2px;
+}
+#equipmentWorkspace select { text-overflow: ellipsis; }
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,265px),1fr));
+  align-items: start;
+  gap: 12px;
+}
+.equipment-card h3 { margin: 0; font-size: 16px; }
+.equipment-card p { margin: 5px 0 8px; }
+.equipment-card label, .equipment-card button { margin: 6px 0 0; }
+.equipment-stats { list-style: none; margin: 8px 0; padding: 0; }
+.equipment-stats li { padding: 3px 0; border-bottom: 1px solid var(--border); }
+.equipment-stats strong { margin-left: 4px; }
+.equipment-reconcile { margin-top: 10px; }
+.equipment-reconcile summary { cursor: pointer; color: var(--a); }
+.inventory-picker { display: flex; gap: 8px; align-items: end; margin: 8px 0 12px; }
+.inventory-picker label { flex: auto; }
+.inventory-picker button { white-space: nowrap; }
+.loadout-dialog {
+  width: min(480px, calc(100% - 24px));
+  color: var(--t);
+  background: var(--p);
+  border: 1px solid #557493;
+  border-radius: 14px;
+  padding: 20px;
+}
+.loadout-dialog::backdrop { background: #0009; }
+.loadout-dialog h2 { margin: 0 0 14px; }
+.loadout-dialog label { margin-bottom: 12px; }
+.loadout-dialog textarea { resize: vertical; }
+.loadout-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, .7fr) minmax(0, 3fr);
+  gap: 14px;
+  margin: 12px 0;
+}
+.loadout-list { display: flex; flex-direction: column; gap: 8px; }
+.loadout-entry { display: flex; flex-direction: column; text-align: left; overflow-wrap: anywhere; }
+.loadout-entry span { color: var(--mut); font-size: 12px; }
+.loadout-preview { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.loadout-preview h4 { margin: 16px 0 6px; }
+.loadout-notes { white-space: pre-wrap; }
+.loadout-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-top: 6px; }
+.loadout-stats div { background: var(--s); padding: 8px; border-radius: 7px; }
+.loadout-stats dt, .checklist-step dt { color: var(--mut); font-size: 12px; }
+.loadout-stats dd, .checklist-step dd { margin: 0; font-weight: 650; }
+.equipment-table { overflow-x: auto; margin: 8px 0 12px; }
+.equipment-table tbody th { background: transparent; }
+.equipment-table td, .equipment-table th { vertical-align: top; }
+.equipment-table small { display: block; margin-top: 4px; }
+.equipment-table .comparison-change { background: #22415b; }
+.team-selection { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.team-selection label:first-child { flex: 1; min-width: min(100%, 220px); }
+.team-list { padding-left: 22px; }
+.team-list li { padding: 5px 0; }
+.team-list button { margin-left: 6px; }
+.checklist-steps { padding-left: 24px; }
+.checklist-steps > li { padding: 0 0 10px 4px; }
+.checklist-step dl { display: flex; flex-wrap: wrap; gap: 10px 25px; margin: 6px 0; }
+.checklist-step p { margin: 6px 0; }
+#equipmentWorkspace .checklist-completion {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  float: right;
+  padding-left: 8px;
+}
+.checklist-step input[type="checkbox"] { accent-color: var(--a); }
+.checklist-step label:has(select) { margin-top: 9px; }
+.checklist-step h4 { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .loadout-layout { grid-template-columns: minmax(0, 1fr); }
+  .account-actions .hint { margin-left: 0; width: 100%; }
+  .workspace-views .btn { padding: 6px 9px; font-size: 13px; }
+  .equipment-table th, .equipment-table td { padding: 6px; }
+  #equipmentWorkspace .checklist-completion { float: none; padding-left: 0; margin-bottom: 8px; }
+}
+.equipment-originals {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 12px 0;
+}
+.equipment-originals summary { color: var(--a); cursor: pointer; }
+.equipment-originals .equipment-filters { padding-top: 10px; }

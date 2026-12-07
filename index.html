@@ -8,7 +8,7 @@
 @media(max-width:640px){.app{display:block}nav{position:relative;max-height:150px;border-right:none;border-bottom:1px solid #304058}.edit-sub{grid-template-columns:1fr 70px}.actions .save-status{margin:0;width:100%}}
 
 .welcome{min-height:calc(100vh - 102px);display:grid;place-items:center;padding:36px 16px}.welcome-card{max-width:570px;width:100%;background:var(--p);border:1px solid var(--border);border-radius:18px;padding:30px;box-shadow:0 12px 40px #050b1690}.welcome h2{font-size:27px;margin:8px 0}.welcome p{color:var(--mut);line-height:1.65}.eyebrow{letter-spacing:.12em;font-size:11px;color:var(--a);font-weight:800}.uid-form label{display:block;font-weight:650;margin:22px 0 9px}.uid-row{display:flex;gap:10px}.uid-row input{background:#111d30;border:1px solid #57738e;border-radius:8px;color:#fff;font:inherit;padding:12px 15px;min-width:0;flex:1;font-size:17px}.uid-row .btn{white-space:nowrap}.recent-accounts{border-top:1px solid var(--border);margin-top:20px;padding-top:17px}.recent-accounts h3{margin:0 0 8px;font-size:15px}.recent-account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}.recent-account small{display:block;margin-top:3px}.welcome-split{border-top:1px solid var(--border);margin:25px 0 10px;padding-top:20px;display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--mut)}.session-bar{border:1px solid #314761;background:#15283d;border-radius:9px;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 13px;margin-bottom:16px}.session-bar span{font-weight:650}.session-bar div{display:flex;gap:8px}.empty{padding:32px;text-align:center;border:1px dashed #506c86;border-radius:12px;color:var(--mut)}@media(max-width:620px){.uid-row,.welcome-split,.session-bar{flex-wrap:wrap}.uid-row .btn,.uid-row input{width:100%}.welcome-card{padding:20px}.welcome{padding:12px}}
-</style><link rel="stylesheet" href="./roster.css"></head><body><header><h1>Zenless Zone Zero · Build Manager</h1><p>Look up your own agents, experiment with Drive Discs and skills, and save private browser drafts.</p></header><section id="welcome" class="welcome" aria-label="Find your ZZZ account">
+</style><link rel="stylesheet" href="./roster.css"><link rel="stylesheet" href="./equipment.css"></head><body><header><h1>Zenless Zone Zero · Build Manager</h1><p>Look up your agents, manage Drive Discs, and save builds and loadouts in your browser.</p></header><section id="welcome" class="welcome" aria-label="Find your ZZZ account">
   <div class="welcome-card">
     <div class="eyebrow">GET STARTED</div>
     <h2>Your ZZZ builds, not anyone else’s.</h2>
@@ -20,18 +20,49 @@
     <p class="muted" style="font-size:12px">Imported JSON and edits are saved in this browser and normally reopen after refresh. Clearing site data removes the saved copies; export JSON backups for safety.</p><p class="muted" style="font-size:12px">Only public Showcase and saved builds can be fetched. Edits stay on this device unless exported. An API proxy may be required on GitHub Pages depending on Enka's cross-origin settings.</p>
   </div>
 </section>
-<div class="app" id="workspace" hidden><nav><input id="search" placeholder="Find an agent…" aria-label="Find an agent"><div id="agentNav"></div></nav><main><div class="session-bar"><span id="accountTitle">Account</span><div><button id="refreshBtn" type="button" class="btn alt small">Refresh from Enka</button> <button id="changeUidBtn" type="button" class="btn alt small">Switch UID</button></div></div><div class="tools"><div><h2 id="agentName" style="font-size:25px;margin:0"></h2><div id="metaLine" class="hint"></div></div><select id="buildSelect" aria-label="Choose saved build"></select></div><div class="actions">
-<button type="button" id="editToggle" class="btn">Edit this build</button>
-<button type="button" id="cloneBtn" class="btn alt">Duplicate build</button>
-<button type="button" id="newBtn" class="btn alt">Add agent manually</button>
-<button type="button" id="exportBtn" class="btn alt">Export JSON backup</button>
-<button type="button" id="importBtn" class="btn alt">Import JSON</button>
-<button type="button" id="resetBtn" class="btn danger">Reset local edits</button>
+<div class="app" id="workspace" hidden>
+<nav aria-label="Agent list"><input id="search" placeholder="Find an agent…" aria-label="Find an agent"><div id="agentNav"></div></nav>
+<main>
+<div class="session-bar"><span id="accountTitle">Account</span><div class="flex">
+  <button id="refreshBtn" type="button" class="btn alt small">Refresh from Enka</button>
+  <button id="changeUidBtn" type="button" class="btn alt small">Switch UID</button>
+</div></div>
+<div class="workspace-views" role="group" aria-label="Build Manager views">
+  <button type="button" class="btn alt" data-equipment-view="agents" aria-pressed="true">Agents</button>
+  <button type="button" class="btn alt" data-equipment-view="inventory" aria-pressed="false">Drive Disc Inventory</button>
+  <button type="button" class="btn alt" data-equipment-view="loadouts" aria-pressed="false">Saved Loadouts</button>
+  <button type="button" class="btn alt" data-equipment-view="conflicts" aria-pressed="false">Equipment Conflicts</button>
+  <button type="button" class="btn alt" data-equipment-view="checklist" aria-pressed="false">Swap Checklist</button>
+</div>
+<div class="account-actions flex">
+  <button type="button" id="exportBtn" class="btn alt small">Export JSON backup</button>
+  <button type="button" id="importBtn" class="btn alt small">Import JSON</button>
+  <span id="saveStatus" class="hint" role="status">Edits saved locally in your browser</span>
+</div>
 <input id="importFile" type="file" accept="application/json,.json" hidden>
-<span id="saveStatus" class="save-status" role="status">Edits saved locally in your browser</span>
-</div><p id="message" class="message" role="status" hidden></p>
-<section id="editor" class="panel editor" hidden></section>
-<div id="liveStatus" class="note">Loading official Enka reference definitions for complete stats…</div><div id="content"></div><footer>Game data is read from the current UID’s public Enka showcase or a JSON import. Names, reference stats and set effects come from <a href="https://github.com/EnkaNetwork/API-docs" target="_blank" rel="noopener">EnkaNetwork/API-docs</a>. Reference calculations are estimates and exclude conditional combat buffs and 4-piece effects. Edits save in this browser only; use Export JSON to back up or transfer them. A UID alone is not proof of ownership. Switching UIDs keeps each browser’s edits separate. GitHub Pages does not synchronize edits between devices.</footer></main></div>
+<p id="message" class="message" role="status" hidden></p>
+<section id="buildWorkspace" aria-label="Agent builds">
+  <div class="tools"><div><h2 id="agentName" style="font-size:25px;margin:0"></h2><div id="metaLine" class="hint"></div></div>
+    <select id="buildSelect" aria-label="Choose saved build"></select>
+  </div>
+  <div class="actions">
+    <button type="button" id="editToggle" class="btn">Edit this build</button>
+    <button type="button" id="cloneBtn" class="btn alt">Duplicate build</button>
+    <button type="button" id="newBtn" class="btn alt">Add agent manually</button>
+    <button type="button" id="saveLoadoutBtn" class="btn alt">Save as loadout</button>
+    <button type="button" id="openLoadoutsBtn" class="btn alt">Agent loadouts</button>
+    <button type="button" id="updateLoadoutBtn" class="btn" hidden>Update saved loadout</button>
+    <button type="button" id="resetBtn" class="btn danger">Reset local builds</button>
+  </div>
+  <section id="editor" class="panel editor" hidden></section>
+  <div id="liveStatus" class="note">Loading Enka reference definitions for complete stats…</div>
+  <div id="content"></div>
+</section>
+<section id="equipmentWorkspace" hidden></section>
+<footer>Game data comes from the public Enka showcase, saved snapshots and imports. Estimated character stats exclude conditional combat buffs. Local edits and equipment are stored in this browser per UID. Export a JSON backup to transfer them between devices. Reference data from <a href="https://github.com/EnkaNetwork/API-docs" target="_blank" rel="noopener">EnkaNetwork/API-docs</a>.</footer>
+</main></div>
+<script src="./equipment.js"></script>
+<script src="./scanner.js"></script>
 <script>
 const DATA={"metadata":{"app":"ZZZ Build Manager","source":"Public Enka UID lookup","notes":["Visitors start without any embedded character data.","UID does not authenticate account ownership.","Enka public Showcase data is limited to the published agents.","Browser edits are local to each UID, not stored on GitHub Pages."]},"builds":[],"lookup":{"agents":{"1011":"Anby","1021":"Nekomata","1031":"Nicole","1041":"Soldier 11","1051":"Yidhari","1061":"Corin","1071":"Caesar","1081":"Billy","1091":"Miyabi","1101":"Koleda","1111":"Anton","1121":"Ben","1131":"Soukaku","1141":"Lycaon","1151":"Lucy","1171":"Burnice","1181":"Grace","1191":"Ellen","1201":"Harumasa","1211":"Rina","1241":"Zhu Yuan","1271":"Seth","1281":"Piper","1311":"Astra Yao","1321":"Evelyn","1331":"Vivian","1341":"Zhao","1351":"Pulchra","1371":"Yixuan","1391":"Ju Fufu","1401":"Alice","1411":"Yuzuha","1421":"Pan Yinhu","1431":"Ye Shunguang","1441":"Manato","1451":"Lucia","1481":"Dialyn","1491":"Sunna","1501":"Aria","1511":"Nangong Yu","1551":"Pyrois","1561":"Velina","1571":"Norma","1581":"Remielle","1611":"Claret"},"discs":{"31000":"Woodpecker Electro","31100":"Puffer Electro","31200":"Shockstar Disco","31300":"Freedom Blues","31400":"Hormone Punk","31500":"Soul Rock","31600":"Swing Jazz","31800":"Chaos Jazz","31900":"Proto Punk","32200":"Inferno Metal","32300":"Chaotic Metal","32400":"Thunder Metal","32500":"Polar Metal","32600":"Fanged Metal","32700":"Branch & Blade Song","32800":"Astral Voice","32900":"Shadow Harmony","33000":"Phaethon’s Melody","33100":"Yunkui Tales","33200":"King of the Summit","33300":"Dawn’s Bloom","33400":"Moonlight Lullaby","33500":"White Water Ballad","33600":"Shining Aria","33700":"Bunny in Wonderland","33800":"Notes From the Chained","33900":"Wuthering Salon","34000":"The Sky Ablaze","34100":"Feathered Fate","34200":"Thorned Rose"},"weapons":{"12001":"[Lunar] Pleniluna","12002":"[Lunar] Decrescent","13001":"Starlight Engine","13002":"Slice of Time","13003":"Rainforest Gourmet","13005":"Steam Oven","13006":"Six Shooter","13007":"Original Transmorpher","13008":"Weeping Gemini","13012":"W-Engine #13012","13015":"Marcato Desire","13016":"W-Engine #13016","13019":"W-Engine #13019","13101":"Demara Battery Mark II","13103":"The Vault","13111":"Drill Rig - Red Axis","13113":"Bashful Demon","13115":"Kaboom the Cannon","13128":"Roaring Ride","14109":"Hailstorm Shrine","14118":"Fusion Compiler","14121":"Weeping Cradle","14131":"Elegant Vanity","14132":"Heartstring Nocturne","14139":"Roaring Fur-nace","14143":"Cloudcleave Radiance","14145":"Dreamlit Hearth","14151":"Neon Fantasies","14155":"W-Engine #14155","14158":"Ode of Resurrected Wings","14161":"Crimson Thirst"},"properties":{"11101":{"name":"Base HP","unit":"flat"},"11102":{"name":"HP%","unit":"pct"},"11103":{"name":"HP","unit":"flat"},"12101":{"name":"Base ATK","unit":"flat"},"12102":{"name":"ATK%","unit":"pct"},"12103":{"name":"ATK","unit":"flat"},"12201":{"name":"Base Impact","unit":"flat"},"12202":{"name":"Impact%","unit":"pct"},"13101":{"name":"Base DEF","unit":"flat"},"13102":{"name":"DEF%","unit":"pct"},"13103":{"name":"DEF","unit":"flat"},"20101":{"name":"Base CRIT Rate","unit":"pct"},"20103":{"name":"CRIT Rate","unit":"pct"},"21101":{"name":"Base CRIT DMG","unit":"pct"},"21103":{"name":"CRIT DMG","unit":"pct"},"23101":{"name":"Base PEN Ratio","unit":"pct"},"23103":{"name":"PEN Ratio","unit":"pct"},"23201":{"name":"Base PEN","unit":"flat"},"23203":{"name":"PEN","unit":"flat"},"30501":{"name":"Base Energy Regen","unit":"flat"},"30502":{"name":"Energy Regen%","unit":"pct"},"30503":{"name":"Energy Regen","unit":"flat"},"31201":{"name":"Base Anomaly Proficiency","unit":"flat"},"31203":{"name":"Anomaly Proficiency","unit":"flat"},"31401":{"name":"Base Anomaly Mastery","unit":"flat"},"31402":{"name":"Anomaly Mastery%","unit":"pct"},"31403":{"name":"Anomaly Mastery","unit":"flat"},"31503":{"name":"Physical DMG Bonus","unit":"pct"},"31603":{"name":"Fire DMG Bonus","unit":"pct"},"31703":{"name":"Ice DMG Bonus","unit":"pct"},"31803":{"name":"Electric DMG Bonus","unit":"pct"},"31903":{"name":"Ether DMG Bonus","unit":"pct"},"32303":{"name":"Wind DMG Bonus","unit":"pct"}}}};
 const $ = id => document.getElementById(id);
@@ -42,8 +73,10 @@ let activeUid = '';
 let STORAGE_KEY = '';
 const LAST_ACCOUNT_KEY = 'zzz_build_manager_last_uid_v1';
 const ACCOUNT_PREFIX = 'zzz_build_manager_uid_v2:';
-let ttlDeadline = 0;
-let lastOwner = null;
+const refreshDeadlines = new Map();
+let activeRequest = 0;
+let loadedProfile = '';
+let equipment = Equipment.hydrate();
 const percentIDs = new Set([11102,12102,12202,13102,20101,20103,21101,21103,23101,23103,30502,31402,31503,31603,31703,31803,31903,32303]);
 const displayNames = Object.fromEntries(Object.entries(DATA.lookup.properties).map(([id,p])=>[+id,p.name]));
 const label=id=>displayNames[+id]||`Property ${id}`;
@@ -51,41 +84,66 @@ const fmt=(id,n)=>percentIDs.has(+id)?`${(n/100).toFixed(1)}%`:Number(n).toLocal
 const clone=v=>JSON.parse(JSON.stringify(v));
 let builds=[], refs=null, selectedAgent='', selectedBuild=null, editing=false, persistAvailable=true;
 let rawBackup=[];
-const discSets=Object.entries(DATA.lookup.discs).map(([id,name])=>({id:+id,name})).sort((a,b)=>a.name.localeCompare(b.name));
-const knownWeaponIds=Object.entries(DATA.lookup.weapons).sort((a,b)=>String(a[1]).localeCompare(String(b[1])));
+Object.assign(DATA.lookup.discs, {34300:'Monument of the Star', 34400:'Bloodwing Nocturne'});
 const SUB_VALUES={11102:300,11103:112,12102:300,12103:19,13102:480,13103:15,20103:240,21103:480,23103:240,23203:9,31203:9};
 const SUB_IDS=Object.keys(SUB_VALUES).map(Number);
 const MAIN_IDS={1:[11103],2:[12103],3:[13103],4:[11102,12102,13102,20103,21103,31203],5:[11102,12102,13102,23103,31503,31603,31703,31803,31903,32303],6:[11102,12102,13102,12202,30502,31402]};
 const MAIN_BASE={11103:550,12103:79,13103:46,11102:750,12102:750,13102:750,12202:450,20103:600,21103:1200,23103:600,30502:1500,31203:23,31402:750,31503:750,31603:750,31703:750,31803:750,31903:750,32303:750};
 const skillOrder=['Basic Attack','Dodge','Assist','Special Attack','Chain / Ultimate','Core Skill (raw)'];
 const safeNum=(v,lo,hi,def)=>Number.isFinite(+v)?Math.max(lo,Math.min(hi,+v)):def;
-function baseMain(slot,id){
-  const existing=builds.flatMap(b=>b.discs).find(d=>d.slot===slot&&d.main?.[0]?.property_id===+id);
-  return Number(existing?.main?.[0]?.source_base)||MAIN_BASE[id]||750;
+function statFromRaw(id, raw) {
+ const kind=percentIDs.has(+id)?'pct':'flat';
+ const value=kind==='pct'?Math.round(raw)/100:Math.floor(raw + 1e-8);
+ return {stat:label(id),kind,value,display:'+'+value.toLocaleString('en-US',{maximumFractionDigits:2})+(kind==='pct'?'%':''),property_id:+id};
 }
-function makeMain(d,id){const base=baseMain(d.slot,+id),scale=d.rarity==='S'?.2:d.rarity==='A'?.25:.3;const raw=base*(1+safeNum(d.level,0,15,15)*scale);
- return {stat:label(id),kind:percentIDs.has(+id)?'pct':'flat',value:percentIDs.has(+id)?raw/100:raw,display:'+'+fmt(id,raw),property_id:+id,source_base:base,computed:'Enka approximate formula'};
+function makeMain(d, id, sourceBase) {
+ const base=sourceBase||MAIN_BASE[id]||750;
+ const scale={S:0.2,A:0.25,B:0.3}[d.rarity]||0.2;
+ return {...statFromRaw(id,base*(1+safeNum(d.level,0,15,15)*scale)),source_base:base};
 }
-function makeSub(id,rolls){id=+id;rolls=safeNum(rolls,1,10,1);const per=SUB_VALUES[id]||9,raw=per*rolls;
- return {stat:label(id),kind:percentIDs.has(id)?'pct':'flat',value:percentIDs.has(id)?raw/100:raw,display:'+'+fmt(id,raw),rolls,property_id:id,per_roll:per};
+function makeSub(id, rolls, sourceBase) {
+ rolls=safeNum(rolls,1,10,1);
+ const per=sourceBase||SUB_VALUES[id]||9;
+ return {...statFromRaw(id,per*rolls),rolls,per_roll:per};
 }
-function refreshDerived(b){
+function refreshDerived(b) {
  const sets={},ids={},gears={};
- for(const d of b.discs){
-  d.level=safeNum(d.level,0,15,15);d.main=[makeMain(d,d.main?.[0]?.property_id||MAIN_IDS[d.slot][0])];
-  d.substats=(d.substats||[]).map(s=>makeSub(s.property_id,s.rolls));
+ b.skills ||= {};
+ b.discs=b.discs.filter(d=>Equipment.slots.includes(Number(d?.slot)));
+ for(const d of b.discs) {
+  d.slot=Number(d.slot);
+  d.set_id=Number(d.set_id)||null;
+  d.level=safeNum(d.level,0,15,15);
+  if (!d.main?.length) d.main=[makeMain(d,MAIN_IDS[d.slot][0])];
+  else d.main=d.main.map(s=>Number.isFinite(s.value)?s:makeMain(d,s.property_id,s.source_base));
+  d.substats=(d.substats||[]).map(s=>Number.isFinite(s.value)?s:makeSub(s.property_id,s.rolls,s.per_roll));
   d.set=DATA.lookup.discs[d.set_id]||d.set||`Set #${d.set_id}`;
-  d.id=(+d.set_id)+(d.rarity==='S'?40:d.rarity==='A'?30:20)+d.slot;
-  sets[d.set]=(sets[d.set]||0)+1;ids[d.set_id]=(ids[d.set_id]||0)+1;
-  for(const m of d.main)gears[m.property_id]=(gears[m.property_id]||0)+m.source_base*(1+d.level*(d.rarity==='S'?.2:d.rarity==='A'?.25:.3));
-  for(const s of d.substats)gears[s.property_id]=(gears[s.property_id]||0)+(s.per_roll*s.rolls);
+  if (d.set_id) d.id=d.set_id+({S:40,A:30,B:20}[d.rarity]||40)+d.slot;
+  sets[d.set]=(sets[d.set]||0)+1;
+  if (d.set_id) ids[d.set_id]=(ids[d.set_id]||0)+1;
+  for(const stat of [...d.main,...d.substats]) {
+   if (stat.property_id) gears[stat.property_id]=(gears[stat.property_id]||0)+stat.value*(stat.kind==='pct'?100:1);
+  }
  }
  b.set_counts=sets;b.set_ids=ids;b.gear_only_props_raw=gears;
+}
+function editedBuild(build) {
+ build.snapshot='Edited '+new Date().toLocaleDateString('en-CA');
+ build.live=false;
+ build.origin='editor';
+ build.source='Manual edit in ZZZ Build Library';
+ delete build.syncKey;
+}
+function detachDisc(disc) {
+ disc.uid=null;
+ disc.locked=null;
+ disc.trash=null;
+ delete disc.inventoryRef;
 }
 function store(){
  try{
   if(!STORAGE_KEY || !activeUid)throw Error('No selected account');
-  localStorage.setItem(STORAGE_KEY,JSON.stringify({builds,editedAt:new Date().toISOString()}));
+  localStorage.setItem(STORAGE_KEY,JSON.stringify({schemaVersion:3,builds,equipment,baseline:rawBackup,profileName:loadedProfile,editedAt:new Date().toISOString()}));
   localStorage.setItem(LAST_ACCOUNT_KEY,activeUid);
   persistAvailable=true;
   $('saveStatus').textContent='Saved in this browser · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
@@ -125,10 +183,10 @@ function calculate(b){if(!refs)return null;const a=refs.avatars?.[b.agent_id];if
 }
 function statFormat(n,v){return /CRIT|Ratio/.test(n)?Number(v).toFixed(1)+'%':Number(v).toLocaleString('en-US',{maximumFractionDigits:1});}
 function selectOptions(options,value){return options.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(t)}</option>`).join('')}
-const numberInput=(field,value,min,max)=>`<input type="number" data-field="${field}" min="${min}" max="${max}" step="1" value="${value}" />`;
-function render(){const b=current();if(!b){$('agentName').textContent='No agents loaded yet';$('metaLine').textContent='Import a build or create one';$('buildSelect').innerHTML='';$('editor').hidden=true;$('content').innerHTML='<div class="empty">No builds here yet. Use <strong>Add agent manually</strong> or <strong>Import JSON</strong> to get started.</div>';return;}refreshDerived(b);$('agentName').textContent=b.agent;
+const numberInput=(field,value,min,max)=>`<input type="number" data-field="${field}" min="${min}" max="${max}" step="1" value="${esc(value)}" />`;
+function render(){const b=current();renderBuildLoadoutActions(b);if(!b){$('agentName').textContent='No agents loaded yet';$('metaLine').textContent='Import a build or create one';$('buildSelect').innerHTML='';$('editor').hidden=true;$('content').innerHTML='<div class="empty">No builds here yet. Use <strong>Add agent manually</strong> or <strong>Import JSON</strong> to get started.</div>';return;}refreshDerived(b);$('agentName').textContent=b.agent;
  $('metaLine').textContent=`Agent ID ${b.agent_id} · ${byAgent().length} saved entr${byAgent().length===1?'y':'ies'} · ${editing?'Editing':'Viewing'}`;
- $('buildSelect').innerHTML=byAgent().map(x=>`<option value="${x.build_id}" ${String(x.build_id)===String(b.build_id)?'selected':''}>${esc(x.snapshot)} · M${x.mindscape} · #${x.build_id}</option>`).join('');
+ $('buildSelect').innerHTML=byAgent().map(x=>`<option value="${esc(x.build_id)}" ${String(x.build_id)===String(b.build_id)?'selected':''}>${esc(x.snapshot)} · M${esc(x.mindscape)} · #${esc(x.build_id)}</option>`).join('');
  $('editToggle').textContent=editing?'Done editing':'Edit this build';$('editToggle').setAttribute('aria-pressed',String(editing));
  $('editor').hidden=!editing;
  if(editing)renderEditor(b);
@@ -138,14 +196,14 @@ function renderEditor(b){
  const opts=Object.entries(DATA.lookup.weapons).map(([id,name])=>[id,`${name} (${id})`]);if(b.weapon&&!DATA.lookup.weapons[b.weapon.id])opts.push([b.weapon.id,`W-Engine #${b.weapon.id}`]);
  let top=`<div class="edit-heading"><h3>Edit ${esc(b.agent)}'s build</h3><p class="muted">Changes recalculate below immediately and save in this browser. To use edits on another device, export the JSON backup.</p></div>`;
  top+=`<div class="edit-grid">${[['agent_level','Agent level',1,60,b.agent_level],['mindscape','Mindscape',0,6,b.mindscape],['core_enhancement','Core enhancement (0–F)',0,6,b.core_enhancement]].map(([k,n,lo,hi,val])=>`<label>${n}${numberInput(k,val,lo,hi)}</label>`).join('')}</div>`;
- top+=`<h4>Skills</h4><div class="edit-grid">${skillOrder.map(k=>`<label>${esc(k)}<input type="number" min="1" max="16" step="1" data-skill="${esc(k)}" value="${b.skills[k]??1}"></label>`).join('')}</div>`;
- top+=`<h4>W-Engine</h4><div class="edit-grid"><label class="wide">Equipped engine<select data-weapon="id"><option value="">None</option>${selectOptions(opts,b.weapon?.id||'')}</select></label>${[['level','Level',1,60],['break_level','Ascension',0,5],['refinement','Refinement',1,5]].map(([f,label,mi,ma])=>`<label>${label}<input type="number" data-weapon="${f}" value="${b.weapon?.[f]??(f==='refinement'?1:0)}" min="${mi}" max="${ma}" ${!b.weapon?'disabled':''}></label>`).join('')}</div>`;
+ top+=`<h4>Skills</h4><div class="edit-grid">${skillOrder.map(k=>`<label>${esc(k)}<input type="number" min="1" max="16" step="1" data-skill="${esc(k)}" value="${esc(b.skills[k]??1)}"></label>`).join('')}</div>`;
+ top+=`<h4>W-Engine</h4><div class="edit-grid"><label class="wide">Equipped engine<select data-weapon="id"><option value="">None</option>${selectOptions(opts,b.weapon?.id||'')}</select></label>${[['level','Level',1,60],['break_level','Ascension',0,5],['refinement','Refinement',1,5]].map(([f,label,mi,ma])=>`<label>${label}<input type="number" data-weapon="${f}" value="${esc(b.weapon?.[f]??(f==='refinement'?1:0))}" min="${mi}" max="${ma}" ${!b.weapon?'disabled':''}></label>`).join('')}</div>`;
  top+=`<div class="disc-editor-head"><h4>Drive Discs</h4><span class="muted">Set, main stat, and individual substat rolls</span></div>`;
  for(let slot=1;slot<=6;slot++){
   const d=b.discs.find(x=>x.slot===slot);
-  if(!d){top+=`<div class="edit-disc"><strong>Disc ${slot} · Empty</strong><button type="button" data-add-disc="${slot}" class="btn alt">Equip disc</button></div>`;continue}
-  top+=`<div class="edit-disc"><div class="disc-edit-top"><strong>Disc ${slot}</strong><span class="muted">${esc(d.rarity)}-rank · UID ${d.uid??'manual'}</span></div>`;
-  top+=`<div class="edit-grid"><label class="wide">Disc set<select data-disc="${slot}" data-prop="set_id">${selectOptions(discSets.map(x=>[x.id,x.name]),d.set_id)}</select></label><label>Disc level<input type="number" data-disc="${slot}" data-prop="level" value="${d.level}" min="0" max="15"></label><label>Main stat<select data-disc="${slot}" data-prop="main">${selectOptions(MAIN_IDS[slot].map(id=>[id,label(id)]),d.main?.[0]?.property_id)}</select></label></div>`;
+  if(!d){top+=`<div class="edit-disc"><strong>Disc ${slot} · Empty</strong>${inventoryPicker(b,slot)}<button type="button" data-add-disc="${slot}" class="btn alt">Equip disc</button></div>`;continue}
+  top+=`<div class="edit-disc"><div class="disc-edit-top"><strong>Disc ${slot}</strong><span class="muted">${esc(d.rarity)}-rank · UID ${esc(d.uid??'manual')}</span></div>${inventoryPicker(b,slot)}`;
+  top+=`<div class="edit-grid"><label class="wide">Disc set<select data-disc="${slot}" data-prop="set_id">${selectOptions(Object.entries(DATA.lookup.discs).sort((a,b)=>a[1].localeCompare(b[1])),d.set_id)}</select></label><label>Disc level<input type="number" data-disc="${slot}" data-prop="level" value="${d.level}" min="0" max="15"></label><label>Main stat<select data-disc="${slot}" data-prop="main">${selectOptions(MAIN_IDS[slot].map(id=>[id,label(id)]),d.main?.[0]?.property_id)}</select></label></div>`;
   top+=`<div class="edit-sub-header"><span>Substats (roll counts)</span><button type="button" data-add-sub="${slot}" class="btn small" ${d.substats.length>=4?'disabled':''}>+ Add substat</button></div>`;
   for(let i=0;i<d.substats.length;i++){const s=d.substats[i];top+=`<div class="edit-sub"><select aria-label="Disc ${slot} substat ${i+1}" data-disc="${slot}" data-sub="${i}" data-prop="stat">${selectOptions(SUB_IDS.map(id=>[id,label(id)]),s.property_id)}</select><label>Rolls <input type="number" min="1" max="10" value="${s.rolls}" data-disc="${slot}" data-sub="${i}" data-prop="rolls"></label><output>${esc(s.display)}</output><button type="button" data-remove-sub="${slot}:${i}" title="Remove substat" class="btn danger small">Remove</button></div>`}
   top+=`</div>`;
@@ -154,74 +212,169 @@ function renderEditor(b){
 }
 function renderView(b){
  const c=calculate(b),w=b.weapon;
- let out=`<div class="grid" style="margin-top:15px"><div class="tile"><span>Agent level</span><strong>${b.agent_level}</strong></div><div class="tile"><span>Mindscape</span><strong>M${b.mindscape}</strong></div><div class="tile"><span>Core enhancement</span><strong>${'ABCDEF'[b.core_enhancement-1]||'—'}</strong></div><div class="tile"><span>Drive Discs</span><strong>${b.discs.length}/6</strong></div><div class="tile"><span>W-Engine</span><strong>${w?'Lv '+w.level+' · S'+w.refinement:'None'}</strong></div></div>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Equipped W-Engine</h3>${w?`<strong style="font-size:18px">${esc(serverName('weapon',w.id,w.name))}</strong><p class="muted">ID ${w.id} · ${w.rarity} · Level ${w.level} · Ascension ${w.break_level} · Refinement S${w.refinement}</p>${c&&c.engP?`<div class="flex"><span class="badge">${esc(label(c.engP))} ${fmt(c.engP,c.engMain)} (approx.)</span><span class="badge">${esc(label(c.secP))} ${fmt(c.secP,c.engSec)} (approx.)</span></div>`:''}`:'No W-Engine saved'}</section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Skills</h3><div class="grid">${skillOrder.map(k=>`<div class="tile"><span>${esc(k)}</span><strong>${b.skills[k]??1}</strong></div>`).join('')}</div><p class="muted">Skill levels are raw Enka values. Mindscape bonuses may affect displayed in-game levels.</p></section>`;
+ let out=`<div class="grid" style="margin-top:15px"><div class="tile"><span>Agent level</span><strong>${esc(b.agent_level)}</strong></div><div class="tile"><span>Mindscape</span><strong>M${esc(b.mindscape)}</strong></div><div class="tile"><span>Core enhancement</span><strong>${'ABCDEF'[b.core_enhancement-1]||'—'}</strong></div><div class="tile"><span>Drive Discs</span><strong>${b.discs.length}/6</strong></div><div class="tile"><span>W-Engine</span><strong>${w?'Lv '+esc(w.level)+' · S'+esc(w.refinement):'None'}</strong></div></div>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Equipped W-Engine</h3>${w?`<strong style="font-size:18px">${esc(serverName('weapon',w.id,w.name))}</strong><p class="muted">ID ${esc(w.id)} · ${esc(w.rarity)} · Level ${esc(w.level)} · Ascension ${esc(w.break_level)} · Refinement S${esc(w.refinement)}</p>${c&&c.engP?`<div class="flex"><span class="badge">${esc(label(c.engP))} ${fmt(c.engP,c.engMain)} (approx.)</span><span class="badge">${esc(label(c.secP))} ${fmt(c.secP,c.engSec)} (approx.)</span></div>`:''}`:'No W-Engine saved'}</section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Skills</h3><div class="grid">${skillOrder.map(k=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(b.skills[k]??1)}</strong></div>`).join('')}</div><p class="muted">Skill levels are raw Enka values. Mindscape bonuses may affect displayed in-game levels.</p></section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Calculated character stats</h3>${c?`<div class="grid">${c.stats.map(([k,v])=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(statFormat(k,v))}</strong></div>`).join('')}</div><p class="muted">Estimated unbuffed totals from character base stats, W-Engine, disc stats and static 2-piece bonuses. Dynamic passives and combat buffs are excluded. These values update as you edit.</p>`:`<div class="note">Full character totals require Enka's reference definitions. Once the reference files load, this section recalculates automatically. Disc contributions below always update offline.</div>`}</section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Equipped sets</h3><div class="flex">${Object.entries(b.set_ids).map(([id,n])=>`<span class="badge">${n}× ${esc(serverName('set',id,DATA.lookup.discs[id]||id))}</span>`).join('')||'None'}</div></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Drive Discs · Main stats and substats</h3><div class="discGrid">${b.discs.slice().sort((a,b)=>a.slot-b.slot).map(d=>`<article class="disc"><h4>Slot ${d.slot} · ${d.rarity} · +${d.level}</h4><div class="muted">${esc(serverName('set',d.set_id,d.set))}</div><div class="mainstat">${d.main.map(x=>`${esc(x.stat)} ${esc(x.display)}`).join(', ')}</div><table><tbody>${d.substats.map(s=>`<tr><td>${esc(s.stat)} <small>×${s.rolls}</small></td><td>${esc(s.display)}</td></tr>`).join('')}</tbody></table></article>`).join('')}</div></section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Drive Discs · Main stats and substats</h3>${equipmentLegend()}<div class="discGrid">${b.discs.slice().sort((a,b)=>a.slot-b.slot).map(d=>`<article class="disc"><h4>Slot ${d.slot} · ${esc(d.rarity)} · +${d.level}</h4><div class="muted">${esc(serverName('set',d.set_id,d.set))}</div>${buildDiscOwnership(d,b.agent_id)}<div class="mainstat">${d.main.map(x=>`${esc(x.stat)} ${esc(x.display)}`).join(', ')}</div><table><tbody>${d.substats.map(s=>`<tr><td>${esc(s.stat)} <small>×${esc(s.rolls??'—')}</small></td><td>${esc(s.display)}</td></tr>`).join('')}</tbody></table></article>`).join('')}</div></section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Drive Disc contributions</h3><div class="statRow">${Object.entries(b.gear_only_props_raw).sort((a,b)=>a[0]-b[0]).map(([id,val])=>`<div><label>${esc(label(id))}</label><b>${esc(fmt(id,val))}</b></div>`).join('')||'<span class="muted">No disc stats</span>'}</div><p class="muted">Excludes innate base stats, W-Engine effects and set bonuses. Uses Enka's approximate Drive Disc main-stat formula; substat rolls are exact.</p></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">Build ${b.build_id} · ${esc(b.snapshot)} · ${b.live?'Live entry':'Saved build'} · Promotion ${b.promotion} · Obtained ${b.other?.ObtainmentTimestamp?new Date(b.other.ObtainmentTimestamp*1000).toLocaleDateString('en-US'):'Unknown'}</p></section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">Build ${esc(b.build_id)} · ${esc(b.snapshot)} · ${b.live?'Latest showcase':'Saved build'} · Promotion ${esc(b.promotion)} · Obtained ${b.other?.ObtainmentTimestamp?new Date(b.other.ObtainmentTimestamp*1000).toLocaleDateString('en-US'):'Unknown'}</p></section>`;
  $('content').innerHTML=out;
 }
 function applyChange(el){const b=current();if(!b)return;const field=el.dataset.field,skill=el.dataset.skill,weapon=el.dataset.weapon,slot=+(el.dataset.disc||0),property=el.dataset.prop,subIdx=el.dataset.sub;
  if(field){const ranges={agent_level:[1,60],mindscape:[0,6],core_enhancement:[0,6]};const range=ranges[field];b[field]=safeNum(el.value,range[0],range[1],b[field]);}
  if(skill)b.skills[skill]=safeNum(el.value,1,16,b.skills[skill]||1);
  if(weapon){if(weapon==='id'){if(!el.value){b.weapon=null}else{const id=+el.value;b.weapon={id,name:DATA.lookup.weapons[id]||`W-Engine #${id}`,level:60,break_level:5,refinement:1,rarity:id>=14000?'S':id>=13000?'A':'B',uid:null,locked:false}}}else if(b.weapon){const ranges={level:[1,60],break_level:[0,5],refinement:[1,5]};b.weapon[weapon]=safeNum(el.value,...ranges[weapon],b.weapon[weapon]);}}
- if(slot){const d=b.discs.find(x=>x.slot===slot);if(d){
-  if(property==='set_id'){d.set_id=+el.value;d.uid=null;}
-  if(property==='level')d.level=safeNum(el.value,0,15,d.level);
-  if(property==='main'){const id=+el.value;if(d.substats.some(s=>s.property_id===id)){notify('The same property cannot be both the main stat and a substat. Remove that substat first.');render();return}d.main=[makeMain(d,id)];d.uid=null;}
-  if(subIdx!==undefined){const i=+subIdx,s=d.substats[i];if(!s)return;
-   if(property==='rolls')s.rolls=safeNum(el.value,1,10,s.rolls);
-   if(property==='stat'){const id=+el.value;if(d.main.some(m=>m.property_id===id)||d.substats.some((q,j)=>j!==i&&q.property_id===id)){notify('A disc cannot repeat a substat or match its main stat.');render();return}s.property_id=id;}
-   d.uid=null;
+ if(slot) {
+  const d=b.discs.find(x=>x.slot===slot);
+  if(!d)return;
+  if(property==='set_id')d.set_id=+el.value;
+  if(property==='level') {
+   d.level=safeNum(el.value,0,15,d.level);
+   d.main=[makeMain(d,d.main[0].property_id,d.main[0].source_base)];
   }
- }}
- b.snapshot='Edited '+new Date().toLocaleDateString('en-CA');b.live=false;b.source='Manual edit in ZZZ Build Library';refreshDerived(b);store();render();
+  if(property==='main') {
+   const id=+el.value;
+   if(d.substats.some(s=>s.property_id===id)){notify('Remove the matching substat before selecting this main stat.');render();return}
+   d.main=[makeMain(d,id)];
+  }
+  if(subIdx!==undefined) {
+   const i=+subIdx,s=d.substats[i];if(!s)return;
+   if(property==='rolls')d.substats[i]=makeSub(s.property_id,safeNum(el.value,1,10,s.rolls),s.per_roll);
+   if(property==='stat') {
+    const id=+el.value;
+    if(d.main.some(m=>m.property_id===id)||d.substats.some((q,j)=>j!==i&&q.property_id===id)){
+     notify('Choose a different property. It already appears on this disc.');render();return;
+    }
+    d.substats[i]=makeSub(id,s.rolls);
+   }
+  }
+  detachDisc(d);
+ }
+ editedBuild(b);refreshDerived(b);store();render();
 }
-$('editor').addEventListener('change',e=>{if(e.target.matches('[data-field], [data-skill], [data-weapon], [data-disc]'))applyChange(e.target)});
+$('editor').addEventListener('change',e=>{
+ if(e.target.matches('[data-field], [data-skill], [data-weapon], [data-disc]'))applyChange(e.target);
+ if(e.target.matches('[data-inventory-slot]'))applyInventoryDisc(e.target);
+});
 $('editor').addEventListener('click',e=>{
- const a=e.target.closest('[data-add-sub]');if(a){const b=current(),d=b.discs.find(x=>x.slot===+a.dataset.addSub);if(!d||d.substats.length>=4)return;const available=SUB_IDS.filter(id=>!d.substats.some(s=>s.property_id===id)&&!d.main.some(s=>s.property_id===id));if(!available.length)return;d.substats.push(makeSub(available[0],1));b.snapshot='Edited '+new Date().toLocaleDateString('en-CA');store();render();return}
- const rm=e.target.closest('[data-remove-sub]');if(rm){const [slot,idx]=rm.dataset.removeSub.split(':').map(Number);const b=current(),d=b.discs.find(x=>x.slot===slot);if(!d)return;d.substats.splice(idx,1);b.snapshot='Edited '+new Date().toLocaleDateString('en-CA');store();render();return}
- const add=e.target.closest('[data-add-disc]');if(add){const b=current(),slot=+add.dataset.addDisc,set_id=31000;const d={slot,id:set_id+40+slot,uid:null,level:15,rarity:'S',set_id,set:DATA.lookup.discs[set_id],main:[],substats:[],locked:false,trash:false};d.main=[makeMain(d,MAIN_IDS[slot][0])];b.discs.push(d);refreshDerived(b);store();render();return}
+ const b=current();
+ if(!b)return;
+ const addSub=e.target.closest('[data-add-sub]');
+ const removeSub=e.target.closest('[data-remove-sub]');
+ const add=e.target.closest('[data-add-disc]');
+ const remove=e.target.closest('[data-empty-slot]');
+ if(addSub) {
+  const d=b.discs.find(x=>x.slot===+addSub.dataset.addSub);
+  if(!d||d.substats.length>=4)return;
+  const available=SUB_IDS.find(id=>!d.substats.some(s=>s.property_id===id)&&!d.main.some(s=>s.property_id===id));
+  if(!available)return;
+  d.substats.push(makeSub(available,1));detachDisc(d);
+ } else if(removeSub) {
+  const [slot,idx]=removeSub.dataset.removeSub.split(':').map(Number);
+  const d=b.discs.find(x=>x.slot===slot);if(!d)return;
+  d.substats.splice(idx,1);detachDisc(d);
+ } else if(add) {
+  const slot=+add.dataset.addDisc;
+  const d={slot,uid:null,level:15,rarity:'S',set_id:31000,substats:[],locked:null,trash:null};
+  d.main=[makeMain(d,MAIN_IDS[slot][0])];b.discs.push(d);
+ } else if(remove) {
+  b.discs=b.discs.filter(d=>d.slot!==+remove.dataset.emptySlot);
+ } else return;
+ editedBuild(b);refreshDerived(b);store();render();
 });
 $('search').addEventListener('input',agentList);
 $('buildSelect').addEventListener('change',e=>{selectedBuild=e.target.value;render()});
 $('editToggle').onclick=()=>{editing=!editing;render()};
-$('cloneBtn').onclick=()=>{const b=current();if(!b)return;const copy=clone(b);copy.build_id=Date.now();copy.snapshot='Custom '+new Date().toLocaleDateString('en-CA');copy.source='Custom build';copy.live=false;builds.push(copy);selectedBuild=copy.build_id;editing=true;store();agentList();render();notify('Created a separate editable copy of this build.');};
+$('cloneBtn').onclick=()=>{const b=current();if(!b)return;const copy=clone(b);copy.build_id=Equipment.newId();editedBuild(copy);copy.snapshot='Custom '+new Date().toLocaleDateString('en-CA');copy.source='Custom build';copy.live=false;builds.push(copy);selectedBuild=copy.build_id;editing=true;store();agentList();render();notify('Created a separate editable copy of this build.');};
 $('newBtn').onclick=()=>{const keys=Object.entries(DATA.lookup.agents).sort((a,b)=>a[1].localeCompare(b[1]));const answer=prompt('Agent name or numeric ID (example: Burnice or 1171):');if(!answer)return;
  const entry=keys.find(([id,n])=>id===answer.trim()||n.toLowerCase()===answer.trim().toLowerCase());if(!entry){notify('Unknown agent. Use the numeric ID of a supported agent or import an Enka export.');return}
  const [id,agent]=entry;const discs=[];for(let slot=1;slot<=6;slot++){const d={slot,id:31040+slot,uid:null,level:15,rarity:'S',set_id:31000,set:DATA.lookup.discs[31000],main:[],substats:[],locked:false,trash:false};d.main=[makeMain(d,MAIN_IDS[slot][0])];discs.push(d)}
- const b={agent_id:+id,agent,build_id:Date.now(),snapshot:'New manual build',live:false,source_order:0,agent_level:60,promotion:6,mindscape:0,core_enhancement:0,skills:Object.fromEntries(skillOrder.map(x=>[x,1])),weapon:null,discs,set_counts:{},set_ids:{},gear_only_props_raw:{},other:{},source:'Created manually'};
+ const b={agent_id:+id,agent,build_id:Equipment.newId(),snapshot:'New manual build',origin:'editor',live:false,source_order:0,agent_level:60,promotion:6,mindscape:0,core_enhancement:0,skills:Object.fromEntries(skillOrder.map(x=>[x,1])),weapon:null,discs,set_counts:{},set_ids:{},gear_only_props_raw:{},other:{},source:'Created manually'};
  refreshDerived(b);builds.push(b);selectedAgent=agent;selectedBuild=b.build_id;editing=true;store();agentList();render();notify('New manual build created. Edit its values and export a JSON backup when ready.');};
-$('exportBtn').onclick=()=>{const content={...clone(DATA),metadata:{...clone(DATA.metadata),account_uid:activeUid,exportedAt:new Date().toISOString(),editor:'ZZZ Build Manager — Public UID Editor',agent_count:new Set(builds.map(b=>b.agent)).size,snapshot_count:builds.length},builds};
- const blob=new Blob([JSON.stringify(content,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`ZZZ_${activeUid||'imported'}_builds.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);notify('Exported your current builds to JSON. This file can be imported into the site or shared for analysis.');};
+$('exportBtn').onclick=()=>{
+ const content={...DATA,schemaVersion:3,metadata:{...DATA.metadata,account_uid:activeUid,
+  profile_name:loadedProfile,exportedAt:new Date().toISOString()},builds,baseline:rawBackup,equipment};
+ const blob=new Blob([JSON.stringify(content,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=`ZZZ_${activeUid}_builds.json`;document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),3000);
+ notify('Exported builds, inventory, loadouts and equipment records.');
+};
 $('importBtn').onclick=()=>$('importFile').click();
-$('importFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{
- const json=JSON.parse(await f.text());let incoming=[];if(Array.isArray(json)) incoming=json;
- else if(Array.isArray(json.builds)) incoming=json.builds;
- else if(json.PlayerInfo)incoming=convertShowcase(json);
- else if(Object.values(json).some(Array.isArray))incoming=convertSaved(json);
- if(!Array.isArray(incoming)||!incoming.length||!incoming.every(x=>x.agent&&x.agent_id&&Array.isArray(x.discs)))throw Error('Unrecognized build format. Import Enka JSON or a build-manager export.');
- const uid=(activeUid||json.metadata?.account_uid||$('uidInput').value.trim()||'imported');
- if(activeUid&&builds.length&&!confirm(`Replace your ${builds.length} current builds for UID ${uid} with ${incoming.length} imported entries?`))return;
- openAccount(uid,incoming,{reset:true,username:json?.owner?.username||'',source:'Imported JSON'});
- const saved=store();
- notify(saved?`Imported and saved ${incoming.length} build entries for ${uid}. They'll reopen after a refresh.`:`Imported ${incoming.length} entries, but browser storage failed. Export JSON to avoid losing them after a refresh.`);
- }catch(err){showWelcomeError('Import failed: '+err.message);notify('Import failed: '+err.message)}finally{e.target.value=''}
+$('importFile').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];
+ if(!file)return;
+ const request=++activeRequest;
+ const targetUid=$('welcome').hidden?activeUid:'';
+ try {
+  const json=JSON.parse(await file.text());
+  if(request!==activeRequest)return;
+  let incoming=Array.isArray(json)?json:json?.builds;
+  if(json?.PlayerInfo)incoming=convertShowcase(json,false);
+  else if(!Array.isArray(incoming)&&json&&Object.values(json).some(Array.isArray))incoming=convertSaved(json);
+  if(!Array.isArray(incoming)||(!incoming.length&&!json?.equipment)||
+      !incoming.every(b=>b?.agent&&b.agent_id&&Array.isArray(b.discs))) {
+   throw Error('Unrecognized build format. Import build-manager or Enka JSON here. Use Drive Disc Inventory for scanner exports.');
+  }
+  const declaredUid=String(json?.metadata?.account_uid||json?.uid||'');
+  const uid=declaredUid||targetUid||$('uidInput').value.trim()||'imported';
+  if(targetUid&&declaredUid&&targetUid!==declaredUid)throw Error(`This backup belongs to UID ${declaredUid}. Switch UID before importing it.`);
+  const same=uid===activeUid&&$('welcome').hidden;
+  const local=same?accountData():savedFor(uid);
+  const merged=Equipment.hydrate(clone(local?.equipment||{}));
+  Equipment.mergeBackup(merged,json?.equipment);
+  const mergedBuilds=mergeImportedBuilds(local?.builds||[],incoming,json?.schemaVersion===3);
+  openAccount(uid,{builds:mergedBuilds,equipment:merged,baseline:local?.baseline?.length?local.baseline:json?.baseline||incoming,
+   profileName:local?.profileName||json?.metadata?.profile_name||json?.owner?.username});
+  notify(store()?`Imported ${incoming.length} build entries and merged saved equipment for ${prettyAccount(uid)}.`:'Import loaded. Export JSON to keep a copy outside browser storage.');
+ }catch(err){if($('welcome').hidden)notify('Import failed. '+err.message);else showWelcomeError('Import failed. '+err.message)}
+ finally{e.target.value=''}
 });
-$('resetBtn').onclick=()=>{if(!confirm('Discard local edits and reset to the last downloaded or imported snapshot for this UID? Export a backup first if needed.'))return;builds=clone(rawBackup);selectedBuild=null;try{localStorage.removeItem(STORAGE_KEY)}catch(e){}agentList();render();notify('Restored the last imported Enka snapshot.');};
-// The account landing screen controls initial rendering.
-(async()=>{try{const paths=['avatars.json','weapons.json','equipments.json','locs.json'];const raw=await Promise.all(paths.map(async f=>{const response=await fetch(enkaRoot+f,{cache:'force-cache'});if(!response.ok)throw Error(`${f}: HTTP ${response.status}`);return response.json()}));refs={avatars:raw[0],weapons:raw[1],equipments:raw[2],locs:raw[3]};$('liveStatus').innerHTML='<strong class="good">Reference data loaded.</strong> Character stat totals will recalculate whenever you change equipment or levels.';render();}
-catch(err){$('liveStatus').textContent='Enka reference data could not load ('+err.message+'). Build editing, local saving, exporting and disc-stat calculations still work. Full character totals require an internet connection and access to Enka reference files.';}})();
-
+$('resetBtn').onclick=()=>{
+ if(!confirm('Discard build edits and restore the last downloaded or imported builds?'))return;
+ builds=clone(rawBackup);selectedBuild=null;editing=false;
+ store();agentList();render();notify('Restored the last downloaded or imported builds.');
+};
+async function loadReferences() {
+ try {
+  const paths=['avatars.json','weapons.json','equipments.json','locs.json'];
+  const raw=await Promise.all(paths.map(async f=>{
+   const response=await fetch(enkaRoot+f,{cache:'force-cache'});
+   if(!response.ok)throw Error(`${f}: HTTP ${response.status}`);
+   return response.json();
+  }));
+  refs={avatars:raw[0],weapons:raw[1],equipments:raw[2],locs:raw[3]};
+  for(const id of Object.keys(refs.equipments.Suits||{})) {
+   const name=serverName('set',id,DATA.lookup.discs[id]);
+   if(name)DATA.lookup.discs[id]=name;
+  }
+  for(const id of Object.keys(refs.avatars)) {
+   const name=resolveAgent(id);
+   if(name&&!name.startsWith('Avatar_'))DATA.lookup.agents[id] ||= name;
+  }
+  for(const build of [...builds,...rawBackup,...Object.values(equipment.loadouts).map(loadout=>loadout.build)]) {
+   if(build.agent!==`Agent #${build.agent_id}`||!DATA.lookup.agents[build.agent_id])continue;
+   if(selectedAgent===build.agent)selectedAgent=DATA.lookup.agents[build.agent_id];
+   build.agent=DATA.lookup.agents[build.agent_id];
+  }
+  backfillLoadoutStats();
+  $('liveStatus').innerHTML='<strong class="good">Reference data loaded.</strong> Character stat totals will recalculate whenever you change equipment or levels.';
+  render();renderEquipmentView();
+ }catch(err){$('liveStatus').textContent='Enka reference data could not load. Full character totals will be available when the reference files load.'}
+}
 
 function showWelcomeError(message){$('welcomeMsg').textContent=message;$('welcomeMsg').hidden=false}
 function showWorkspace(){ $('welcome').hidden=true;$('workspace').hidden=false; }
 function showWelcome(){ $('workspace').hidden=true;$('welcome').hidden=false;$('welcomeMsg').hidden=true;renderSavedAccounts(); }
-function localKey(uid){return ACCOUNT_PREFIX+uid;}
-function savedFor(uid){try{const parsed=JSON.parse(localStorage.getItem(localKey(uid)));return Array.isArray(parsed?.builds)?parsed.builds:null}catch(e){return null}}
+function localKey(uid){return ACCOUNT_PREFIX+uid}
+function savedFor(uid){
+ try{
+  const parsed=JSON.parse(localStorage.getItem(localKey(uid)));
+  return Array.isArray(parsed?.builds)?parsed:null;
+ }catch{return null}
+}
 function prettyAccount(uid,username=''){if(uid==='imported')return 'Imported JSON · Local builds';return username?`${username} · UID ${uid}`:`UID ${uid}`}
 function listSavedAccounts(){
  const accounts=[];
@@ -230,103 +383,243 @@ function listSavedAccounts(){
    const key=localStorage.key(i);
    if(!key?.startsWith(ACCOUNT_PREFIX))continue;
    const uid=key.slice(ACCOUNT_PREFIX.length);
-   if(!/^(?:[0-9]{8,12}|imported)$/.test(uid))continue;
-   const raw=JSON.parse(localStorage.getItem(key));
-   if(!Array.isArray(raw?.builds)||!raw.builds.length)continue;
-   accounts.push({uid,count:raw.builds.length,editedAt:raw.editedAt||''});
+   const data=savedFor(uid);
+   if(!data)continue;
+   accounts.push({uid,count:data.builds.length,discs:Object.keys(data.equipment?.discs||{}).length,editedAt:data.editedAt||''});
   }
- }catch(e){/* Site storage disabled; JSON import/export still works */}
+ }catch{}
  return accounts.sort((a,b)=>b.editedAt.localeCompare(a.editedAt));
 }
 function renderSavedAccounts(){
  const accounts=listSavedAccounts();
  $('recentAccounts').hidden=!accounts.length;
- $('recentAccountList').innerHTML=accounts.map(x=>`<div class="recent-account"><div><strong>${esc(x.uid==='imported'?'Imported JSON':`UID ${x.uid}`)}</strong><small>${x.count} saved build${x.count===1?'':'s'}</small></div><button class="btn small alt" type="button" data-resume-uid="${esc(x.uid)}">Open builds</button></div>`).join('');
+ $('recentAccountList').innerHTML=accounts.map(x=>`<div class="recent-account"><div><strong>${esc(prettyAccount(x.uid))}</strong><small>${x.count} builds · ${x.discs} Drive Discs</small></div><button class="btn small alt" type="button" data-resume-uid="${esc(x.uid)}">Open account</button></div>`).join('');
 }
 function resumeSavedAccount(uid){
  const local=savedFor(uid);
- if(!local?.length)return showWelcomeError('No locally saved builds found for this account. Import the JSON file again.');
- openAccount(uid,local,{reset:false,source:'Browser storage'});
- notify('Restored your locally saved builds. No Enka request was needed.');
+ if(!local)return showWelcomeError('No locally saved data found for this account.');
+ openAccount(uid,local);
 }
 $('recentAccountList').addEventListener('click',e=>{
- const target=e.target.closest('[data-resume-uid]');if(target)resumeSavedAccount(target.dataset.resumeUid);
+ const target=e.target.closest('[data-resume-uid]');
+ if(target){activeRequest++;resumeSavedAccount(target.dataset.resumeUid)}
 });
-function openAccount(uid,incoming,options={}){
- if(!/^(?:[0-9]{8,12}|imported)$/.test(String(uid)))throw Error('UID should contain 8–12 digits');
- activeUid=String(uid);STORAGE_KEY=localKey(activeUid);lastOwner=options.owner||null;
- try{localStorage.setItem(LAST_ACCOUNT_KEY,activeUid)}catch(e){}
- let result=incoming;
- if(!options.reset){const local=savedFor(activeUid);if(local?.length)result=local;}
- rawBackup=clone(incoming||[]);builds=clone(result||[]);
- if(!selectedAgent||!builds.some(b=>b.agent===selectedAgent))selectedAgent=builds[0]?.agent||'';
- selectedBuild=null;editing=false;
- for(const b of builds)refreshDerived(b);
- $('accountTitle').textContent=prettyAccount(activeUid,options.username);
- $('saveStatus').textContent=options.reset?'Edits save separately for this UID':(savedFor(activeUid)?.length?'Loaded browser edits for this UID':'Changes will be stored only for this UID');
- $('welcomeMsg').hidden=true;showWorkspace();agentList();render();
- try{const u=new URL(location.href);if(activeUid!=='imported')u.searchParams.set('uid',activeUid);else u.searchParams.delete('uid');history.replaceState(null,'',u)}catch(e){}
+function accountData(){
+ return {builds,equipment,baseline:rawBackup,profileName:loadedProfile};
 }
-function normalizeAvatar(raw,id,labelText,live,buildId){
- const aid=+(raw?.Id??id);if(!aid)return null;
+function openAccount(uid,data={},options={}){
+ if(!/^(?:[0-9]{8,12}|imported)$/.test(String(uid)))throw Error('UID should contain 8–12 digits');
+ const oldUid=activeUid;
+ activeUid=String(uid);STORAGE_KEY=localKey(activeUid);
+ loadedProfile=data.profileName||'';
+ builds=clone(data.builds||[]);
+ rawBackup=clone(data.baseline||builds);
+ equipment=Equipment.hydrate(clone(data.equipment||{}));
+ const legacy=!data.equipment;
+ for(const b of builds){
+  refreshDerived(b);
+  if(legacy){
+   if(b.source&&b.source!=='Enka public data')b.origin='editor';
+   if(b.live)b.snapshot=b.snapshot==='Current showcase'?'Last showcased build':b.snapshot;
+   b.live=false;
+  }
+ }
+ Equipment.seedSnapshots(equipment,builds,Date.parse(data.editedAt)||0);
+ if(refs)backfillLoadoutStats();
+ if(!options.keepView||oldUid!==activeUid){
+  if(oldUid&&oldUid!==activeUid){
+   const url=new URL(location.href);
+   url.searchParams.delete('agent');history.replaceState(null,'',url);
+  }
+  resetEquipmentView();
+  selectedBuild=null;editing=false;
+ }
+ if(!builds.some(b=>b.agent===selectedAgent))selectedAgent=builds[0]?.agent||'';
+ $('accountTitle').textContent=prettyAccount(activeUid,loadedProfile);
+ $('refreshBtn').hidden=activeUid==='imported';
+ $('message').hidden=true;$('welcomeMsg').hidden=true;
+ showWorkspace();agentList();render();renderEquipmentView();
+ try{
+  const url=new URL(location.href);
+  if(activeUid!=='imported')url.searchParams.set('uid',activeUid);else url.searchParams.delete('uid');
+  history.replaceState(null,'',url);
+  localStorage.setItem(LAST_ACCOUNT_KEY,activeUid);
+ }catch{}
+ if(legacy&&data.builds?.length)store();
+}
+function normalizeAvatar(raw,id,labelText,origin,buildId){
+ const aid=+(raw?.Id??id);
+ if(!raw||!aid)return null;
  const agent=DATA.lookup.agents[aid]||resolveAgent(aid)||`Agent #${aid}`;
- const w=raw.Weapon||null;
- const weapon=w?{id:+w.Id,name:DATA.lookup.weapons[w.Id]||`W-Engine #${w.Id}`,level:+w.Level||1,break_level:+w.BreakLevel||0,refinement:+w.UpgradeLevel||1,rarity:w.Id>=14000?'S':w.Id>=13000?'A':'B',uid:w.Uid??null,locked:!!w.IsLocked}:null;
- const skills={};for(const sk of raw.SkillLevelList||[]){const names={0:'Basic Attack',1:'Special Attack',2:'Dodge',3:'Chain / Ultimate',5:'Core Skill (raw)',6:'Assist'};if(names[sk.Index])skills[names[sk.Index]]=sk.Level;}
- const discs=(raw.EquippedList||[]).filter(v=>v.Equipment).map(row=>{
-  const e=row.Equipment,id=+e.Id,slot=+row.Slot,setId=Math.floor(id/100)*100,rarity=+(id%100)>=40?'S':+(id%100)>=30?'A':'B';
-  const main=(e.MainPropertyList||[]).map(p=>({property_id:+p.PropertyId,source_base:+p.PropertyValue||0}));
-  const substats=(e.RandomPropertyList||[]).map(p=>makeSub(+p.PropertyId,+p.PropertyLevel||1));
-  return {slot,id,uid:e.Uid??null,level:e.Level||0,rarity,set_id:setId,set:DATA.lookup.discs[setId]||`Disc set #${setId}`,main,substats,locked:!!e.IsLocked,trash:!!e.IsTrash};
+ const w=raw.Weapon;
+ const weapon=w?.Id?{id:+w.Id,name:serverName('weapon',w.Id,DATA.lookup.weapons[w.Id]||`W-Engine #${w.Id}`),
+  level:+w.Level||1,break_level:+w.BreakLevel||0,refinement:+w.UpgradeLevel||1,
+  rarity:w.Id>=14000?'S':w.Id>=13000?'A':'B',uid:w.Uid??null,locked:!!w.IsLocked}:null;
+ const skills={};
+ const skillNames={0:'Basic Attack',1:'Special Attack',2:'Dodge',3:'Chain / Ultimate',5:'Core Skill (raw)',6:'Assist'};
+ for(const sk of raw.SkillLevelList||[])if(skillNames[sk.Index])skills[skillNames[sk.Index]]=sk.Level;
+ const equipmentVisible=Array.isArray(raw.EquippedList);
+ const discs=(equipmentVisible?raw.EquippedList:[]).filter(row=>row?.Equipment?.Id&&Equipment.slots.includes(+row.Slot)).map(row=>{
+  const e=row.Equipment,id=+e.Id,slot=+row.Slot;
+  const info=refs?.equipments?.Items?.[id];
+  const setId=+info?.SuitId||Math.floor(id/100)*100;
+  const rarity={2:'B',3:'A',4:'S'}[info?.Rarity]||((id%100)>=40?'S':(id%100)>=30?'A':'B');
+  const d={slot,id,uid:e.Uid??null,level:+e.Level||0,rarity,set_id:setId,
+   set:serverName('set',setId,DATA.lookup.discs[setId]||`Disc set #${setId}`),
+   locked:e.IsLocked??null,trash:e.IsTrash??null,maxLevel:{S:15,A:12,B:9}[rarity]};
+  d.main=(e.MainPropertyList||e.MainStatList||[]).map(p=>makeMain(d,+p.PropertyId,+p.PropertyValue));
+  d.substats=(e.RandomPropertyList||[]).map(p=>makeSub(+p.PropertyId,+p.PropertyLevel||1,+p.PropertyValue));
+  return d;
  });
- const b={agent_id:aid,agent,build_id:String(buildId),snapshot:String(labelText||'Enka showcase'),live:!!live,source_order:0,agent_level:+raw.Level||1,promotion:+raw.PromotionLevel||0,mindscape:+raw.TalentLevel||0,core_enhancement:+raw.CoreSkillEnhancement||0,skills,weapon,discs,set_counts:{},set_ids:{},gear_only_props_raw:{},other:{SkinId:raw.SkinId,UpgradeId:raw.UpgradeId,IsUpgradeUnlocked:raw.IsUpgradeUnlocked,ObtainmentTimestamp:raw.ObtainmentTimestamp},source:'Enka public data'};
+ const b={agent_id:aid,agent,build_id:String(buildId),snapshot:labelText,origin,
+  live:origin==='showcase',equipmentVisible,source_order:0,agent_level:+raw.Level||1,
+  promotion:+raw.PromotionLevel||0,mindscape:+raw.TalentLevel||0,core_enhancement:+raw.CoreSkillEnhancement||0,
+  skills,weapon,discs,other:{SkinId:raw.SkinId,UpgradeId:raw.UpgradeId,
+   IsUpgradeUnlocked:raw.IsUpgradeUnlocked,ObtainmentTimestamp:raw.ObtainmentTimestamp},source:'Enka public data'};
+ b.syncKey=origin==='showcase'?`showcase:${aid}`:origin==='enka-saved'?`saved:${aid}:${buildId}`:undefined;
  refreshDerived(b);return b;
 }
-function resolveAgent(id){const info=refs?.avatars?.[id],dict=refs?.locs?.en||{};if(!info)return '';const props=['Name','AvatarName','NameHash','ItemName','NameTextMapHash'];for(const k of props){const val=info[k];if(val&&dict[val])return dict[val];if(typeof val==='string'&&!/^\d+$/.test(val)&&val.length<40)return val;}return '';}
-function convertShowcase(data){const agents=data?.PlayerInfo?.ShowcaseDetail?.AvatarList||[];if(!Array.isArray(agents))return [];
- return agents.map((v,i)=>normalizeAvatar(v,v.Id,'Current showcase',true,`showcase-${v.Id}-${i}`)).filter(Boolean);
+function resolveAgent(id){
+ const info=refs?.avatars?.[id],dict=refs?.locs?.en||{};
+ if(!info)return '';
+ for(const key of ['Name','AvatarName','NameHash','ItemName','NameTextMapHash']){
+  const value=info[key];
+  if(value&&dict[value])return dict[value];
+  if(typeof value==='string'&&!/^\d+$/.test(value)&&value.length<40)return value;
+ }
+ return '';
 }
-function convertSaved(data){if(!data||typeof data!=='object')return [];return Object.entries(data).flatMap(([id,entries])=>Array.isArray(entries)?entries.map((e,i)=>normalizeAvatar(e.avatar_data,+e.avatar_id||+id,e.name||(e.live?'Saved showcase':'Enka saved build'),!!e.live,e.id||`saved-${id}-${i}`)).filter(Boolean):[])}
-function combined(showcase,saved){const all=[...saved];for(const s of showcase){const match=all.some(b=>b.agent_id===s.agent_id&&b.live&&JSON.stringify(b.discs.map(x=>x.uid))===JSON.stringify(s.discs.map(x=>x.uid)));if(!match)all.push(s)}return all;}
-async function apiGet(path){const base=ENKA_PROXY_BASE.replace(/\/$/,'')||'https://enka.network';const res=await fetch(base+path,{headers:{Accept:'application/json'},cache:'no-store'});
- if(!res.ok){const errors={400:'UID format is invalid',404:'No public Enka data found for that account',424:'ZZZ data temporarily unavailable during maintenance',429:'Enka rate limit reached; try again later',500:'Enka server error',503:'Enka temporarily unavailable'};throw Error(errors[res.status]||`Enka returned HTTP ${res.status}`)}return res.json();}
+function convertShowcase(data,live=true){
+ const agents=data?.PlayerInfo?.ShowcaseDetail?.AvatarList;
+ if(!Array.isArray(agents))return [];
+ return agents.filter(v=>v?.Id&&!v.IsHidden).map(v=>
+  normalizeAvatar(v,v.Id,live?'Current showcase':'Imported showcase snapshot',live?'showcase':'snapshot',`showcase-${v.Id}`));
+}
+function convertSaved(data){
+ if(!data||typeof data!=='object')return [];
+ return Object.entries(data).flatMap(([id,entries])=>Array.isArray(entries)?entries.map((e,i)=>
+  normalizeAvatar(e?.avatar_data,+e?.avatar_id||+id,String(e?.name||(e?.live?'Saved showcase':'Enka saved build')),
+   'enka-saved',e?.id||`saved-${id}-${i}`)).filter(Boolean):[]);
+}
+function uniqueBuildId(builds,b){
+ return builds.some(existing=>String(existing.build_id)===String(b.build_id))?Equipment.newId():b.build_id;
+}
+function mergeEnkaBuilds(local,incoming,observedShowcase){
+ const result=clone(local);
+ const keys=new Set(incoming.map(b=>b.syncKey));
+ if(observedShowcase)for(const old of result){
+  if(old.origin==='showcase'&&!keys.has(old.syncKey)){
+   old.live=false;old.snapshot='Last showcased build';
+  }
+ }
+ for(const b of incoming){
+  const prior=result.findIndex(old=>{
+   if(old.syncKey)return old.syncKey===b.syncKey;
+   if(old.origin==='editor'||old.source!=='Enka public data'||old.agent_id!==b.agent_id)return false;
+   if(b.origin==='showcase')return /^showcase-/.test(String(old.build_id))&&old.snapshot==='Last showcased build';
+   return String(old.build_id)===String(b.build_id);
+  });
+  if(prior>=0)result[prior]={...b,build_id:result[prior].build_id};
+  else result.push({...b,build_id:uniqueBuildId(result,b)});
+ }
+ return result;
+}
+function mergeImportedBuilds(local,incoming,isBackup){
+ const result=clone(local);
+ for(const entry of clone(incoming)){
+  if(result.some(b=>JSON.stringify(b)===JSON.stringify(entry)))continue;
+  if(!isBackup){
+   if(entry.live&&entry.origin!=='showcase')entry.snapshot='Imported showcase snapshot';
+   entry.live=false;
+   entry.origin=entry.origin==='editor'||(entry.source&&entry.source!=='Enka public data')?'editor':'snapshot';
+   delete entry.syncKey;
+  }else if(entry.syncKey&&result.some(b=>b.syncKey===entry.syncKey)){
+   entry.live=false;entry.origin='snapshot';delete entry.syncKey;
+  }
+  entry.build_id=uniqueBuildId(result,entry);
+  result.push(entry);
+ }
+ return result;
+}
+async function apiGet(path){
+ const base=ENKA_PROXY_BASE.replace(/\/$/,'')||'https://enka.network';
+ const res=await fetch(base+path,{headers:{Accept:'application/json'},cache:'no-store'});
+ if(!res.ok){
+  const errors={400:'UID format is invalid',404:'No public Enka data found for that account',
+   424:'ZZZ data temporarily unavailable during maintenance',429:'Enka rate limit reached. Try again later',
+   500:'Enka server error',503:'Enka temporarily unavailable'};
+  throw Error(errors[res.status]||`Enka returned HTTP ${res.status}`);
+ }
+ return res.json();
+}
 async function lookupUid(uid,{force=false}={}){
  if(!/^[0-9]{8,12}$/.test(uid)){showWelcomeError('Enter a valid numeric ZZZ UID (8–12 digits).');return}
- const local=savedFor(uid);if(local?.length&&!force){openAccount(uid,local,{reset:false,source:'Browser storage'});notify('Loaded your previously edited builds. Use Refresh from Enka if you want to replace them with a fresh public snapshot.');return}
- if(force&&builds.length&&!confirm('Refresh from Enka and replace the locally edited builds for this UID? Export a JSON backup first if you need those edits.'))return;
- const btn=$('uidLoadBtn');btn.disabled=true;btn.textContent='Loading…';$('welcomeMsg').hidden=true;
+ if(savedFor(uid)&&!force){activeRequest++;resumeSavedAccount(uid);return}
+ const request=++activeRequest;
+ const btn=$('uidLoadBtn'),refresh=$('refreshBtn');
+ btn.disabled=true;btn.textContent='Loading…';refresh.disabled=true;$('welcomeMsg').hidden=true;
  try{
-  const full=await apiGet(`/api/zzz/uid/${uid}/`);const showcase=convertShowcase(full);const owner=full?.owner||null;let saved=[],warning='';
-  if(owner?.username&&owner?.hash){try{const savedResponse=await apiGet(`/api/profile/${encodeURIComponent(owner.username)}/hoyos/${encodeURIComponent(owner.hash)}/builds/`);saved=convertSaved(savedResponse)}catch(e){warning=`Saved builds unavailable (${e.message}). Loaded public showcase instead.`}}
-  const result=combined(showcase,saved);
-  if(!result.length)throw Error('This account has no visible agents. Enable Show Character Details in your public in-game showcase, or import an Enka JSON file.');
-  ttlDeadline=Date.now()+Math.max(0,Number(full?.ttl)||0)*1000;
-  openAccount(uid,result,{reset:true,username:full?.PlayerInfo?.SocialDetail?.ProfileDetail?.Nickname||owner?.username||'',owner});
-  store();notify(`Loaded ${result.length} build entries from Enka.${warning?' '+warning:''}`);
- }catch(e){if(!force)showWelcome();else notify('Refresh failed; kept your existing browser edits: '+e.message);if(!force)showWelcomeError(`${e.message}. If this site is hosted on GitHub Pages, your browser may block Enka’s API because of CORS. You can still import a JSON export, use Start empty, or configure the optional proxy described in README.`);}
- finally{btn.disabled=false;btn.textContent='Find my agents'}
+  const full=await apiGet(`/api/zzz/uid/${uid}/`);
+  if(request!==activeRequest)return;
+  const observedAt=Date.now();
+  if(full?.uid!=null&&String(full.uid)!==uid)throw Error('Enka returned a different UID');
+  const observedShowcase=Array.isArray(full?.PlayerInfo?.ShowcaseDetail?.AvatarList);
+  const showcase=convertShowcase(full);
+  const owner=full?.owner;
+  let saved=[],warning='';
+  if(owner?.username&&owner?.hash){
+   try{
+    const response=await apiGet(`/api/profile/${encodeURIComponent(owner.username)}/hoyos/${encodeURIComponent(owner.hash)}/builds/`);
+    saved=convertSaved(response);
+   }catch(e){warning=` Saved Enka builds are temporarily unavailable (${e.message}).`}
+  }
+  if(request!==activeRequest)return;
+  const local=force&&uid===activeUid?accountData():savedFor(uid);
+  const incoming=[...showcase,...saved];
+  if(!incoming.length&&!local)throw Error('Enka returned no visible agents. Enable character details in your public showcase or start an empty account');
+  const next=Equipment.hydrate(clone(local?.equipment||{}));
+  // Only this endpoint, fetched live for the active UID, can confirm ownership.
+  if(observedShowcase)Equipment.observeShowcase(next,showcase,observedAt);
+  openAccount(uid,{builds:mergeEnkaBuilds(local?.builds||[],incoming,observedShowcase),equipment:next,
+   baseline:incoming.length?mergeEnkaBuilds(local?.baseline||[],incoming,observedShowcase):local?.baseline,
+   profileName:full?.PlayerInfo?.SocialDetail?.ProfileDetail?.Nickname||owner?.username||local?.profileName},
+   {keepView:force});
+  refreshDeadlines.set(uid,observedAt+Math.max(0,Number(full?.ttl)||0)*1000);
+  store();
+  notify(`Refreshed Enka. ${showcase.length} showcased agents and ${saved.length} saved Enka builds loaded.${warning}`);
+ }catch(e){
+  if(request!==activeRequest)return;
+  if(force)notify('Enka refresh failed. '+e.message);
+  else{showWelcome();showWelcomeError(e.message+'. Use Start empty to work with local data.')}
+ }finally{
+  btn.disabled=false;btn.textContent='Find my agents';refresh.disabled=false;
+ }
 }
 $('uidForm').addEventListener('submit',e=>{e.preventDefault();lookupUid($('uidInput').value.trim())});
 $('landingImportBtn').onclick=()=>$('importFile').click();
-$('emptyUidBtn').onclick=()=>{const uid=$('uidInput').value.trim();if(!/^[0-9]{8,12}$/.test(uid)){showWelcomeError('Enter an 8–12 digit ZZZ UID to keep your manually entered builds separate.');return}openAccount(uid,[],{reset:false,source:'Manual'});notify('This is an empty draft for that UID. Use Add agent manually or Import JSON to add builds.');};
-$('changeUidBtn').onclick=()=>{showWelcome();$('uidInput').value='';$('uidInput').focus()};
-$('refreshBtn').onclick=()=>{if(Date.now()<ttlDeadline){notify('Enka has cached this UID recently. Refresh after its TTL expires to avoid needless rate-limited requests.');return}
- $('uidInput').value=activeUid;lookupUid(activeUid,{force:true});};
-// Reopen the last saved account on page refresh, including accounts imported without a UID.
-// An explicit ?uid= takes precedence, so sharing a link to an account still works.
-try{
- const uri=new URL(location.href),urlUid=uri.searchParams.get('uid')||'';
- const lastUid=localStorage.getItem(LAST_ACCOUNT_KEY)||'';
- if(/^[0-9]{8,12}$/.test(urlUid)){
-  $('uidInput').value=urlUid;
-  const local=savedFor(urlUid);
-  if(local?.length)resumeSavedAccount(urlUid);else lookupUid(urlUid);
- }else if(/^(?:[0-9]{8,12}|imported)$/.test(lastUid)&&savedFor(lastUid)?.length){
-  $('uidInput').value=lastUid==='imported'?'':lastUid;
-  resumeSavedAccount(lastUid);
- }else{
-  renderSavedAccounts();
- }
-}catch(e){renderSavedAccounts();}
-
-</script><script src="./roster.js"></script></body></html>
+$('emptyUidBtn').onclick=()=>{
+ const uid=$('uidInput').value.trim();
+ if(!/^[0-9]{8,12}$/.test(uid)){showWelcomeError('Enter an 8–12 digit ZZZ UID to start an account.');return}
+ activeRequest++;
+ openAccount(uid,savedFor(uid)||{builds:[],equipment:Equipment.hydrate()});store();
+};
+$('changeUidBtn').onclick=()=>{activeRequest++;showWelcome();$('uidInput').value='';$('uidInput').focus()};
+$('refreshBtn').onclick=()=>{
+ if(Date.now()<(refreshDeadlines.get(activeUid)||0)){notify('Enka is still caching this showcase. Refresh again after its cache expires.');return}
+ lookupUid(activeUid,{force:true});
+};
+function initializeApp(){
+ loadReferences();
+ const urlUid=new URL(location.href).searchParams.get('uid')||'';
+ let lastUid='';
+ try{lastUid=localStorage.getItem(LAST_ACCOUNT_KEY)||''}catch{}
+ try{
+  if(/^[0-9]{8,12}$/.test(urlUid)){
+   $('uidInput').value=urlUid;
+   if(savedFor(urlUid))resumeSavedAccount(urlUid);else lookupUid(urlUid);
+  }else if(/^(?:[0-9]{8,12}|imported)$/.test(lastUid)&&savedFor(lastUid)){
+   $('uidInput').value=lastUid==='imported'?'':lastUid;resumeSavedAccount(lastUid);
+  }else renderSavedAccounts();
+ }catch{renderSavedAccounts()}
+}
+</script><script src="./equipment-ui.js"></script><script src="./roster.js"></script><script>initializeApp();</script></body></html>
