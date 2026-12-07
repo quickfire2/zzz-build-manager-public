@@ -59,13 +59,13 @@
     return [...new Set(builds.map(b=>b.agent))].sort((a,b)=>a.localeCompare(b));
   }
   function preferred(name) {
-    return latestBuild(builds.filter(b=>b.agent===name));
+    return latestBuild(buildEntriesForAgent(name))?.build;
   }
   function updateRoster() {
     const names = uniqueAgents();
     const query = document.getElementById('rosterSearch').value.trim().toLowerCase();
     const matched = names.filter(name=>name.toLowerCase().includes(query));
-    const buildCount = showBuildHistory ? builds.length : names.length;
+    const buildCount = showBuildHistory ? Equipment.buildEntries(equipment,builds).length : names.length;
     document.getElementById('rosterCount').textContent = names.length+' agents · '+buildCount+' builds';
     document.getElementById('rosterCards').innerHTML = matched.map(name => {
       const b = preferred(name);

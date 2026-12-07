@@ -141,8 +141,9 @@ test('two agents can save the same disc and detect a simultaneous conflict', () 
   Equipment.observeShowcase(state, [original], 100);
   const a = Equipment.saveLoadout(state, original, {name: 'Original'}, summarize, 110);
   Equipment.preferLoadout(state, a.id, 111);
-  const duplicate = Equipment.duplicateLoadout(state, a.id, 112);
-  assert.equal(duplicate.preferred, false);
+  const duplicate = Equipment.saveLoadout(state, original, {name: 'Original'}, summarize, 112);
+  assert.equal(duplicate.id, a.id);
+  assert.equal(duplicate.preferred, true);
   const b = Equipment.saveLoadout(state, build(2, [item(456, 14)]), {name: 'Borrowed'}, summarize, 120);
   assert.equal(Equipment.findConflicts(state, [a,b]).discs.get('enka:456').length, 2);
 
@@ -172,7 +173,7 @@ test('checklists preserve donor and receiver originals and keep reports separate
 test('bulk save preserves distinct agent builds and skips snapshots already saved', () => {
   const state = Equipment.hydrate();
   const first = build(1, [item(111)], {build_id: 'one', agent_level: 40, snapshot: 'Daily'});
-  const second = build(1, [item(null, 14)], {build_id: 'two', agent_level: 50, snapshot: 'Daily'});
+  const second = build(1, [item(null, 14)], {build_id: 'two', agent_level: 50, snapshot: '2026-12-04'});
   const third = build(2, [item(222)], {build_id: 'three', agent_level: 60, snapshot: 'Daily'});
   Equipment.observeShowcase(state, [first, third], 100);
   const saved = Equipment.saveLoadout(state, first, {name: 'Daily', notes: 'Keep my notes'}, summarize, 110);
@@ -180,7 +181,7 @@ test('bulk save preserves distinct agent builds and skips snapshots already save
   const owners = structuredClone(state.owners);
 
   const created = Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 130);
-  assert.deepEqual(created.map(loadout => [loadout.agentId, loadout.name]), [[1, 'Daily (2)'], [2, 'Daily']]);
+  assert.deepEqual(created.map(loadout => [loadout.agentId, loadout.name]), [[1, 'Agent 1 · 2026-12-04'], [2, 'Agent 2']]);
   assert.deepEqual(Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 140), []);
   assert.equal(state.loadouts[saved.id].notes, 'Keep my notes');
   assert.equal(state.loadouts[saved.id].preferred, true);
@@ -190,9 +191,51 @@ test('bulk save preserves distinct agent builds and skips snapshots already save
   first.agent_level = 60;
   const updated = Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 150);
   assert.equal(updated.length, 1);
-  assert.equal(updated[0].name, 'Daily (3)');
+  assert.equal(updated[0].name, 'Agent 1');
   assert.equal(updated[0].build.agent_level, 60);
   assert.equal(state.loadouts[saved.id].build.agent_level, 40);
+});
+
+test('an exact showcase build is listed under its saved profile entry', () => {
+  const state = Equipment.hydrate();
+  const live = build(1, [item(111)], {build_id: 'showcase-1', origin: 'showcase', live: true});
+  const cached = build(1, [item(111)], {build_id: '10', origin: 'enka-saved', enkaShowcase: true});
+  const named = build(1, [item(111)], {build_id: '20', origin: 'enka-saved', snapshot: '2026-12-04'});
+  const old = build(1, [item(111, 14)], {build_id: '15', origin: 'enka-saved', snapshot: '2026-10-05'});
+  const choices = Equipment.buildEntries(state, [live, cached, named, old]);
+  assert.equal(choices.length, 2);
+  assert.equal(choices[0].build, named);
+  assert.equal(choices[0].live, true);
+  assert.deepEqual([...choices[0].ids], ['showcase-1', '10', '20']);
+  assert.equal(choices[1].build, old);
+  assert.equal(choices[1].live, false);
+  assert.equal(Equipment.buildEntries(state, [live,cached,{...named,enkaArchived:true}])[0].build, live);
+});
+
+test('migration combines exact loadouts, retaining notes, custom names and preferred status', () => {
+  const state = Equipment.hydrate();
+  const live = build(1, [item(111)], {build_id: 'showcase-1', origin: 'showcase', snapshot: 'Current showcase'});
+  const named = build(1, [item(111)], {build_id: '20', origin: 'enka-saved', snapshot: '2026-12-04'});
+  const other = build(1, [item(222)], {build_id: 'alt', origin: 'enka-saved'});
+  Equipment.observeShowcase(state, [live], 100);
+  Equipment.seedSnapshots(state, [named, other], 110);
+  const a = Equipment.saveLoadout(state, live, {name: 'Current showcase', notes: 'First note'}, summarize, 120);
+  delete a.autoName;
+  a.preferred = true;
+  state.loadouts.old = {...structuredClone(a), id: 'old', preferred: false, build: named,
+    name: '2026-12-04', notes: 'Second note'};
+  state.loadouts.custom = {...structuredClone(a), id: 'custom', preferred: false, build: named,
+    name: 'Permanent', notes: 'First note'};
+  const b = Equipment.saveLoadout(state, other, {name: 'Other disc'}, summarize, 121);
+
+  const {removed} = Equipment.deduplicateLoadouts(state);
+  assert.deepEqual([...removed], [['old',a.id],['custom',a.id]]);
+  assert.equal(a.name,'Permanent');
+  assert.equal(a.notes,'First note\n\nSecond note');
+  assert.equal(a.preferred,true);
+  assert.ok(state.loadouts[b.id]);
+  assert.equal(Equipment.deduplicateLoadouts(state).changed,false);
+  assert.equal(Equipment.saveMissingLoadouts(state,[named,live,other],summarize,130).length,0);
 });
 
 test('backup merges respect recency and restore equipment, reservations and loadouts', () => {
