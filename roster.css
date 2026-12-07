@@ -2,6 +2,8 @@
 #workspace.roster-mode{display:block;max-width:1480px;margin:auto;min-height:calc(100vh - 100px)}
 #workspace.roster-mode>nav{display:none}
 #workspace.roster-mode>main{max-width:1480px;padding:26px 30px}
+.build-history-toggle{display:flex;align-items:center;gap:7px;width:fit-content;margin:0 0 12px;color:var(--mut);cursor:pointer}
+.build-history-toggle input{accent-color:var(--a)}
 .roster-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin:24px 0 22px}
 .roster-heading h2{font-size:clamp(30px,4vw,43px);margin:5px 0;letter-spacing:-.045em}
 .roster-heading p{margin:0;color:var(--mut)}

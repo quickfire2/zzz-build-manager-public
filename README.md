@@ -2,6 +2,8 @@
 
 The static site looks up public Enka showcases and saves builds, equipment and loadouts in your browser by game UID. See the [hosting instructions](ZZZ_Public_Build_Manager_GitHub_Pages/README.md) for GitHub Pages and the Enka proxy.
 
+**Agents** shows one build per character by default, with the current Enka showcase taking priority. Turn on **Show build history** to see additional snapshots, including older Enka entries retained in your browser.
+
 ## Drive Disc workflows
 
 - **Drive Disc Inventory** shows the latest known disc stats, locks, trash marks and equipped agents. A disc that disappears from the public showcase keeps its last known owner. To mark a disc available for borrowing, verify in game that it is unequipped.

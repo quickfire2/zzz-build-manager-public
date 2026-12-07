@@ -59,22 +59,21 @@
     return [...new Set(builds.map(b=>b.agent))].sort((a,b)=>a.localeCompare(b));
   }
   function preferred(name) {
-    const options = builds.filter(b=>b.agent===name);
-    return options.find(b=>b.live) ||
-      options.slice().sort((a,b)=>b.agent_level-a.agent_level||b.mindscape-a.mindscape)[0];
+    return latestBuild(builds.filter(b=>b.agent===name));
   }
   function updateRoster() {
     const names = uniqueAgents();
     const query = document.getElementById('rosterSearch').value.trim().toLowerCase();
     const matched = names.filter(name=>name.toLowerCase().includes(query));
-    document.getElementById('rosterCount').textContent = names.length+' agents · '+builds.length+' builds';
+    const buildCount = showBuildHistory ? builds.length : names.length;
+    document.getElementById('rosterCount').textContent = names.length+' agents · '+buildCount+' builds';
     document.getElementById('rosterCards').innerHTML = matched.map(name => {
       const b = preferred(name);
       if (!b) return '';
       const a = refs?.avatars?.[b.agent_id] || {};
       const classification = (a.ElementTypes||[]).join(' / ')||a.ProfessionType||'Agent';
       const initials = name.split(/[\s-]+/).map(x=>x[0]).join('').slice(0,2);
-      const count = builds.filter(x=>x.agent===name).length;
+      const count = byAgentName(name).length;
       return '<button type="button" class="roster-card" data-choose="'+esc(name)+
         '" style="--accent:'+accent(b.agent_id)+'" aria-label="View '+esc(name)+' builds">'+
         '<div class="roster-portrait">'+imageMarkup('agent',b.agent_id,initials)+
