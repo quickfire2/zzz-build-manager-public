@@ -169,6 +169,32 @@ test('checklists preserve donor and receiver originals and keep reports separate
   assert.deepEqual(moves(plan.restore), [['enka:222',1,2],['enka:111',null,1]]);
 });
 
+test('bulk save preserves distinct agent builds and skips snapshots already saved', () => {
+  const state = Equipment.hydrate();
+  const first = build(1, [item(111)], {build_id: 'one', agent_level: 40, snapshot: 'Daily'});
+  const second = build(1, [item(null, 14)], {build_id: 'two', agent_level: 50, snapshot: 'Daily'});
+  const third = build(2, [item(222)], {build_id: 'three', agent_level: 60, snapshot: 'Daily'});
+  Equipment.observeShowcase(state, [first, third], 100);
+  const saved = Equipment.saveLoadout(state, first, {name: 'Daily', notes: 'Keep my notes'}, summarize, 110);
+  Equipment.preferLoadout(state, saved.id, 120);
+  const owners = structuredClone(state.owners);
+
+  const created = Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 130);
+  assert.deepEqual(created.map(loadout => [loadout.agentId, loadout.name]), [[1, 'Daily (2)'], [2, 'Daily']]);
+  assert.deepEqual(Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 140), []);
+  assert.equal(state.loadouts[saved.id].notes, 'Keep my notes');
+  assert.equal(state.loadouts[saved.id].preferred, true);
+  assert.deepEqual(structuredClone(state.owners), owners);
+  assert.equal(Object.keys(state.discs).length, 3);
+
+  first.agent_level = 60;
+  const updated = Equipment.saveMissingLoadouts(state, [first, second, third], summarize, 150);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].name, 'Daily (3)');
+  assert.equal(updated[0].build.agent_level, 60);
+  assert.equal(state.loadouts[saved.id].build.agent_level, 40);
+});
+
 test('backup merges respect recency and restore equipment, reservations and loadouts', () => {
   const old = Equipment.hydrate();
   Equipment.observeShowcase(old,[build(1,[item(456,14)])],100);

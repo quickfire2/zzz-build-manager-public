@@ -6,7 +6,7 @@ The static site looks up public Enka showcases and saves builds, equipment and l
 
 - **Drive Disc Inventory** shows the latest known disc stats, locks, trash marks and equipped agents. A disc that disappears from the public showcase keeps its last known owner. To mark a disc available for borrowing, verify in game that it is unequipped.
 - **Import scanner JSON** accepts individual sets or larger ZZZ-Scanner.Next exports. An exact match can reuse a known UID. Identical candidates can be reviewed manually, and separate rows from one scan keep separate identities.
-- **Saved Loadouts** keeps the original stats and six slot references. Use the build editor to choose a disc from inventory. Restore creates an editable copy of the saved snapshot.
+- **Saved Loadouts** keeps the original stats and six slot references. **Save all builds as loadouts** captures the current UID’s builds and skips build snapshots you already saved. Restore creates an editable copy in the build editor.
 - **Equipment Conflicts** checks selected agent builds together. Group them by team when planning multiple teams.
 - **Swap Checklist** records what to move and where to return the discs. For gear outside the showcase, record its original location after checking in game. Completion marks are separate from Enka observations.
 - **Export JSON backup** keeps the account's builds, disc inventory, reservations, ownership, loadouts and checklists. Import merges the backup into its UID.

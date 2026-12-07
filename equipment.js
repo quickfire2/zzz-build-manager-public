@@ -282,6 +282,50 @@ const Equipment = (() => {
     return loadout;
   }
 
+  function buildSnapshotKey(state, build) {
+    const weapon = build.weapon;
+    return JSON.stringify([
+      Number(build.agent_id), String(build.build_id ?? ''),
+      build.agent_level, build.promotion, build.mindscape, build.core_enhancement,
+      Object.entries(build.skills || {}).sort(),
+      weapon ? [weapon.id, enkaId(weapon.uid), weapon.level, weapon.break_level, weapon.refinement] : null,
+      slots.map(slot => {
+        const disc = build.discs.find(item => item.slot === slot);
+        return disc ? [reference(state, disc), fingerprint(disc)] : null;
+      })
+    ]);
+  }
+
+  function saveMissingLoadouts(state, builds, summarize, at) {
+    const savedSnapshots = new Set();
+    const namesByAgent = new Map();
+    function namesFor(agentId) {
+      if (!namesByAgent.has(agentId)) namesByAgent.set(agentId, new Set());
+      return namesByAgent.get(agentId);
+    }
+    for (const loadout of Object.values(state.loadouts)) {
+      savedSnapshots.add(buildSnapshotKey(state, loadout.build));
+      namesFor(loadout.agentId).add(loadout.name.toLowerCase());
+    }
+    const created = [];
+    for (const build of builds) {
+      const key = buildSnapshotKey(state, build);
+      if (savedSnapshots.has(key)) continue;
+      const names = namesFor(Number(build.agent_id));
+      const title = String(build.snapshot || '').trim() || 'Saved build';
+      let name = title.slice(0, 100);
+      for (let number = 2; names.has(name.toLowerCase()); number++) {
+        const suffix = ` (${number})`;
+        name = title.slice(0, 100 - suffix.length) + suffix;
+      }
+      const loadout = saveLoadout(state, build, {name, notes: ''}, summarize, at);
+      names.add(name.toLowerCase());
+      savedSnapshots.add(buildSnapshotKey(state, loadout.build));
+      created.push(loadout);
+    }
+    return created;
+  }
+
   function duplicateLoadout(state, id, at) {
     const original = state.loadouts[id];
     const duplicate = {...copy(original), id: newId(), name: original.name + ' (copy)',
@@ -458,7 +502,7 @@ const Equipment = (() => {
 
   return {slots, newId, enkaId, textKey, hydrate, resolve, reference, fingerprint, indexByStats,
     seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase,
-    importScan, matchingChoices, reconcile, saveLoadout, duplicateLoadout, preferLoadout,
+    importScan, matchingChoices, reconcile, saveLoadout, saveMissingLoadouts, duplicateLoadout, preferLoadout,
     borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
 })();
 if (typeof module !== 'undefined') module.exports = Equipment;

@@ -452,18 +452,38 @@ function loadoutButton(action, label, id, kind = 'alt small') {
 function renderLoadouts() {
   const all = sortedLoadouts();
   const choices = agentOptions().filter(([id]) => all.some(loadout => String(loadout.agentId) === id));
-  const filtered = all.filter(loadout => !loadoutAgent || String(loadout.agentId) === loadoutAgent);
+  const filtered = all.filter(loadout => !loadoutAgent || String(loadout.agentId) === loadoutAgent)
+    .sort((a, b) => a.build.agent.localeCompare(b.build.agent));
   const selected = filtered.find(loadout => loadout.id === loadoutId) || filtered[0];
   if (selected) loadoutId = selected.id;
   if (compareId === loadoutId) compareId = '';
-  equipmentRoot.innerHTML = heading('Saved Loadouts') +
+  const bulkAction = builds.length ? loadoutButton('save-all-loadouts', 'Save all builds as loadouts', '', '') : '';
+  equipmentRoot.innerHTML = heading('Saved Loadouts', '', bulkAction) +
     selectField('Agent','loadoutAgent',[['','All agents'],...choices],loadoutAgent) +
     (filtered.length ? `<div class="loadout-layout"><div class="loadout-list" aria-label="Loadouts">
       ${filtered.map(loadout => `<button type="button" class="btn alt loadout-entry" data-eq-action="preview-loadout"
         data-id="${esc(loadout.id)}" aria-pressed="${loadout.id === loadoutId}">
         <strong>${esc(loadout.name)}</strong><span>${esc(loadout.build.agent)}${loadout.preferred ? ' · Preferred' : ''}</span></button>`).join('')}</div>
       <section class="panel loadout-preview">${loadoutPreview(selected, all)}</section></div>`
-      : '<div class="empty">Open an agent build and use Save as loadout to add equipment here.</div>');
+      : '<div class="empty">Save all builds at once or open an agent build to save it individually.</div>');
+}
+
+function saveAllBuildsAsLoadouts() {
+  const created = Equipment.saveMissingLoadouts(equipment, builds, summarizeLoadout, Date.now());
+  if (!created.length) {
+    notify('All builds for this UID are already saved as loadouts.');
+    return;
+  }
+  const persisted = store();
+  render();
+  renderLoadouts();
+  equipmentRoot.querySelector('[data-eq-action="save-all-loadouts"]')?.focus({preventScroll: true});
+  const agents = new Set(created.map(loadout => loadout.agentId)).size;
+  const skipped = builds.length - created.length;
+  const count = `${created.length} loadout${created.length === 1 ? '' : 's'} for ${agents} agent${agents === 1 ? '' : 's'}`;
+  notify((persisted ? 'Saved ' : 'Created ') + count + '.' +
+    (skipped ? ` ${skipped} already saved.` : '') +
+    (persisted ? '' : ' Export a JSON backup to keep your changes.'));
 }
 
 function engineText(engine) {
@@ -778,7 +798,18 @@ const equipmentActions = {
     Equipment.reconcile(equipment,id,button.closest('details').querySelector('[data-match-target]').value);
     store();renderInventoryResults();notify('Saved the scanner match decision.');
   },
-  'preview-loadout': id => {loadoutId=id;compareId='';renderLoadouts()},
+  'save-all-loadouts': saveAllBuildsAsLoadouts,
+  'preview-loadout': (id, button) => {
+    const scrollTop = button.parentElement.scrollTop;
+    loadoutId = id;
+    compareId = '';
+    renderLoadouts();
+    const active = equipmentRoot.querySelector('.loadout-entry[aria-pressed="true"]');
+    if (active) {
+      active.parentElement.scrollTop = scrollTop;
+      active.focus({preventScroll: true});
+    }
+  },
   'editor-restore': id => openLoadoutInEditor(equipment.loadouts[id],false),
   'editor-update': id => openLoadoutInEditor(equipment.loadouts[id],true),
   'edit-details': id => openLoadoutDialog('details',equipment.loadouts[id]),

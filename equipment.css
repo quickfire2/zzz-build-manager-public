@@ -110,7 +110,16 @@
   gap: 14px;
   margin: 12px 0;
 }
-.loadout-list { display: flex; flex-direction: column; gap: 8px; }
+.loadout-list {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 8px;
+  max-height: min(65vh, 36rem);
+  overflow-y: auto;
+  padding: 3px;
+}
+.loadout-list > button { flex: none; }
 .loadout-entry { display: flex; flex-direction: column; text-align: left; overflow-wrap: anywhere; }
 .loadout-entry span { color: var(--mut); font-size: 12px; }
 .loadout-preview { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -146,6 +155,7 @@
 .checklist-step h4 { overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .loadout-layout { grid-template-columns: minmax(0, 1fr); }
+  .loadout-list { max-height: min(36vh, 16rem); }
   .account-actions .hint { margin-left: 0; width: 100%; }
   .workspace-views .btn { padding: 6px 9px; font-size: 13px; }
   .equipment-table th, .equipment-table td { padding: 6px; }
