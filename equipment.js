@@ -275,63 +275,156 @@ const Equipment = (() => {
     });
     const original = state.loadouts[id];
     const {stats, bonuses} = summarize(buildSnapshot);
-    const loadout = {id, agentId: Number(build.agent_id), name: details.name,
-      notes: details.notes, discRefs, build: buildSnapshot, stats, bonuses,
+    const loadout = {id, agentId: Number(build.agent_id), name: details.name || defaultLoadoutName(buildSnapshot),
+      autoName: details.autoName ?? !details.name, notes: details.notes, discRefs, build: buildSnapshot, stats, bonuses,
       createdAt: original?.createdAt || at, modifiedAt: at, preferred: original?.preferred || false};
+    if (original?.alternateNames) loadout.alternateNames = copy(original.alternateNames);
+    const key = buildSnapshotKey(state, buildSnapshot, discRefs);
+    const match = Object.values(state.loadouts).find(entry => entry.id !== id &&
+      buildSnapshotKey(state, entry.build, entry.discRefs) === key);
+    if (match) {
+      mergeLoadouts(match, loadout);
+      if (original) delete state.loadouts[id];
+      return match;
+    }
     state.loadouts[id] = loadout;
     return loadout;
   }
 
-  function buildSnapshotKey(state, build) {
+  function buildSnapshotKey(state, build, discRefs) {
     const weapon = build.weapon;
     return JSON.stringify([
-      Number(build.agent_id), String(build.build_id ?? ''),
-      build.agent_level, build.promotion, build.mindscape, build.core_enhancement,
-      Object.entries(build.skills || {}).sort(),
-      weapon ? [weapon.id, enkaId(weapon.uid), weapon.level, weapon.break_level, weapon.refinement] : null,
+      Number(build.agent_id), Number(build.agent_level), Number(build.promotion),
+      Number(build.mindscape), Number(build.core_enhancement), Number(build.other?.UpgradeId) || 0,
+      Boolean(build.other?.IsUpgradeUnlocked),
+      Object.entries(build.skills || {}).map(([skill, value]) => [skill, Number(value)]).sort(),
+      weapon ? [Number(weapon.id), enkaId(weapon.uid), Number(weapon.level), Number(weapon.break_level),
+        Number(weapon.refinement)] : null,
       slots.map(slot => {
         const disc = build.discs.find(item => item.slot === slot);
-        return disc ? [reference(state, disc), fingerprint(disc)] : null;
+        if (!disc) return null;
+        let id = resolve(state, discRefs?.[slot - 1] || disc.inventoryRef || enkaId(disc.uid));
+        if (!discRefs && !disc.inventoryRef && build.origin === 'editor' && state.discs[id] &&
+            fingerprint(state.discs[id]) !== fingerprint(disc)) id = null;
+        return [id || ['untracked', String(build.build_id ?? '')], fingerprint(disc)];
       })
     ]);
   }
 
+  function enkaBuildId(build) {
+    return Number(build.syncKey?.split(':').at(-1) ?? build.build_id) || 0;
+  }
+
+  function cachedShowcase(build) {
+    return build.enkaShowcase ?? build.snapshot === 'Saved showcase';
+  }
+
+  function buildEntries(state, builds) {
+    const entries = [];
+    const byBuild = new Map();
+    const rank = build => {
+      if (build.origin === 'enka-saved' && !build.enkaArchived && !cachedShowcase(build)) return 3;
+      if (build.origin === 'showcase' && build.live) return 2;
+      return build.enkaArchived ? 0 : 1;
+    };
+    for (const build of builds) {
+      const current = build.origin === 'showcase' && !!build.live;
+      const fromEnka = build.origin === 'showcase' || build.origin === 'enka-saved' ||
+        (build.origin !== 'editor' && build.source === 'Enka public data');
+      const key = fromEnka ? buildSnapshotKey(state, build) : null;
+      const entry = key && byBuild.get(key);
+      if (entry) {
+        entry.ids.add(String(build.build_id));
+        entry.live ||= current;
+        if (rank(build) > rank(entry.build) ||
+            (rank(build) === rank(entry.build) && enkaBuildId(build) > enkaBuildId(entry.build))) entry.build = build;
+        continue;
+      }
+      const listed = {build, live: current, ids: new Set([String(build.build_id)])};
+      entries.push(listed);
+      if (key) byBuild.set(key, listed);
+    }
+    return entries;
+  }
+
+  function snapshotDate(value) {
+    return String(value ?? '').match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
+  }
+
+  function defaultLoadoutName(build) {
+    const date = snapshotDate(build.snapshot);
+    const suffix = date ? ' · ' + date : '';
+    return String(build.agent || 'Loadout').slice(0, 100 - suffix.length) + suffix;
+  }
+
+  function normalizeLoadoutName(loadout) {
+    if (typeof loadout.autoName === 'boolean') return false;
+    const currentName = String(loadout.name ?? '').trim();
+    const snapshot = String(loadout.build.snapshot || 'Saved build').trim();
+    loadout.autoName = !currentName || currentName === snapshot ||
+      currentName.replace(/ \((?:\d+|copy)\)$/, '') === snapshot;
+    if (loadout.autoName) loadout.name = defaultLoadoutName(loadout.build);
+    return true;
+  }
+
+  function mergeLoadouts(kept, other) {
+    normalizeLoadoutName(kept);
+    normalizeLoadoutName(other);
+    const otherNameWins = kept.autoName && (!other.autoName ||
+      (snapshotDate(other.name) && !snapshotDate(kept.name)));
+    const customNames = [!kept.autoName && kept.name, !other.autoName && other.name,
+      ...(kept.alternateNames || []), ...(other.alternateNames || [])].filter(Boolean);
+    if (otherNameWins) {
+      kept.name = other.name;
+      kept.autoName = other.autoName;
+    }
+    const alternateNames = [...new Set(customNames)].filter(name => name !== kept.name && name !== kept.name + ' (copy)');
+    if (alternateNames.length) kept.alternateNames = alternateNames;
+    else delete kept.alternateNames;
+    const notes = [kept.notes, other.notes].filter(Boolean).flatMap(note => note.split('\n\n'));
+    kept.notes = [...new Set(notes)].join('\n\n');
+    kept.preferred ||= other.preferred;
+    kept.createdAt = Math.min(kept.createdAt || other.createdAt, other.createdAt || kept.createdAt);
+    kept.modifiedAt = Math.max(kept.modifiedAt || 0, other.modifiedAt || 0);
+    if (!kept.stats && other.stats) {
+      kept.stats = other.stats;
+      kept.bonuses = other.bonuses;
+    }
+  }
+
+  function deduplicateLoadouts(state) {
+    const byBuild = new Map();
+    const removed = new Map();
+    let changed = false;
+    const loadouts = Object.values(state.loadouts).sort((a, b) =>
+      Number(Boolean(b.preferred)) - Number(Boolean(a.preferred)) || a.createdAt - b.createdAt);
+    for (const loadout of loadouts) {
+      changed = normalizeLoadoutName(loadout) || changed;
+      const key = buildSnapshotKey(state, loadout.build, loadout.discRefs);
+      const match = byBuild.get(key);
+      if (match) {
+        mergeLoadouts(match, loadout);
+        removed.set(loadout.id, match.id);
+        delete state.loadouts[loadout.id];
+      } else {
+        byBuild.set(key, loadout);
+      }
+    }
+    return {removed, changed: changed || removed.size > 0};
+  }
+
   function saveMissingLoadouts(state, builds, summarize, at) {
-    const savedSnapshots = new Set();
-    const namesByAgent = new Map();
-    function namesFor(agentId) {
-      if (!namesByAgent.has(agentId)) namesByAgent.set(agentId, new Set());
-      return namesByAgent.get(agentId);
-    }
-    for (const loadout of Object.values(state.loadouts)) {
-      savedSnapshots.add(buildSnapshotKey(state, loadout.build));
-      namesFor(loadout.agentId).add(loadout.name.toLowerCase());
-    }
+    const savedSnapshots = new Set(Object.values(state.loadouts).map(loadout =>
+      buildSnapshotKey(state, loadout.build, loadout.discRefs)));
     const created = [];
     for (const build of builds) {
       const key = buildSnapshotKey(state, build);
       if (savedSnapshots.has(key)) continue;
-      const names = namesFor(Number(build.agent_id));
-      const title = String(build.snapshot || '').trim() || 'Saved build';
-      let name = title.slice(0, 100);
-      for (let number = 2; names.has(name.toLowerCase()); number++) {
-        const suffix = ` (${number})`;
-        name = title.slice(0, 100 - suffix.length) + suffix;
-      }
-      const loadout = saveLoadout(state, build, {name, notes: ''}, summarize, at);
-      names.add(name.toLowerCase());
-      savedSnapshots.add(buildSnapshotKey(state, loadout.build));
+      const loadout = saveLoadout(state, build, {notes: ''}, summarize, at);
+      savedSnapshots.add(buildSnapshotKey(state, loadout.build, loadout.discRefs));
       created.push(loadout);
     }
     return created;
-  }
-
-  function duplicateLoadout(state, id, at) {
-    const original = state.loadouts[id];
-    const duplicate = {...copy(original), id: newId(), name: original.name + ' (copy)',
-      preferred: false, createdAt: at, modifiedAt: at};
-    state.loadouts[duplicate.id] = duplicate;
-    return duplicate;
   }
 
   function preferLoadout(state, id, at) {
@@ -502,7 +595,8 @@ const Equipment = (() => {
 
   return {slots, newId, enkaId, textKey, hydrate, resolve, reference, fingerprint, indexByStats,
     seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase,
-    importScan, matchingChoices, reconcile, saveLoadout, saveMissingLoadouts, duplicateLoadout, preferLoadout,
+    importScan, matchingChoices, reconcile, saveLoadout, saveMissingLoadouts, preferLoadout,
+    buildEntries, enkaBuildId, cachedShowcase, defaultLoadoutName, deduplicateLoadouts,
     borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
 })();
 if (typeof module !== 'undefined') module.exports = Equipment;

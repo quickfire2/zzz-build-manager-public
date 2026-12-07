@@ -147,6 +147,7 @@ function detachDisc(disc) {
 function store(){
  try{
   if(!STORAGE_KEY || !activeUid)throw Error('No selected account');
+  cleanSavedLoadouts();
   localStorage.setItem(STORAGE_KEY,JSON.stringify({schemaVersion:3,...accountData(),editedAt:new Date().toISOString()}));
   localStorage.setItem(LAST_ACCOUNT_KEY,activeUid);
   persistAvailable=true;
@@ -160,31 +161,32 @@ function store(){
 }
 function notify(msg){$('message').textContent=msg;$('message').hidden=false;}
 function latestBuild(options){
- const live=options.find(b=>b.origin==='showcase'&&b.live);
+ const live=options.find(entry=>entry.live);
  if(live)return live;
- const listed=options.filter(b=>b.origin==='enka-saved'&&!b.enkaArchived);
+ const listed=options.filter(({build:b})=>b.origin==='enka-saved'&&!b.enkaArchived);
  if(listed.length){
   // Enka saved entries have numeric IDs but no update timestamp in the profile response.
-  const id=b=>Number(b.syncKey?.split(':').at(-1)??b.build_id)||0;
-  const cached=b=>Number(b.enkaShowcase??(b.snapshot==='Saved showcase'));
-  return listed.sort((a,b)=>cached(a)-cached(b)||id(b)-id(a))[0];
+  const cached=entry=>Number(Equipment.cachedShowcase(entry.build));
+  return listed.sort((a,b)=>cached(a)-cached(b)||Equipment.enkaBuildId(b.build)-Equipment.enkaBuildId(a.build))[0];
  }
  const time=b=>Math.max(Number(b?.modifiedAt)||0,Number(b?.observedAt)||0,Number(b?.build_id)||0);
- return options.reduce((latest,b)=>time(b)>=time(latest)?b:latest,null);
+ return options.reduce((latest,entry)=>time(entry.build)>=time(latest?.build)?entry:latest,null);
+}
+function buildEntriesForAgent(name){
+ return Equipment.buildEntries(equipment,builds.filter(b=>b.agent===name));
 }
 function byAgentName(name){
- const mine=builds.filter(b=>b.agent===name);
+ const mine=buildEntriesForAgent(name);
  if(showBuildHistory||mine.length<2)return mine;
- const selected=name===selectedAgent&&mine.find(b=>String(b.build_id)===String(selectedBuild));
+ const selected=name===selectedAgent&&mine.find(entry=>entry.ids.has(String(selectedBuild)));
  return [selected||latestBuild(mine)];
 }
-function byAgent(){return byAgentName(selectedAgent)}
-function current(){
- const mine=byAgent();
- const build=mine.find(b=>String(b.build_id)===String(selectedBuild))||latestBuild(mine);
- selectedBuild=build?.build_id??null;
- return build;
+function currentEntry(options=byAgentName(selectedAgent)){
+ const entry=options.find(candidate=>candidate.ids.has(String(selectedBuild)))||latestBuild(options);
+ selectedBuild=entry?.build.build_id??null;
+ return entry;
 }
+function current(){return currentEntry()?.build}
 function agentList(){let agents=[...new Set(builds.map(b=>b.agent))].sort((a,b)=>a.localeCompare(b));const q=$('search').value.trim().toLowerCase();
  $('agentNav').innerHTML=agents.filter(n=>n.toLowerCase().includes(q)).map(n=>`<button type="button" class="agent ${n===selectedAgent?'active':''}" data-agent="${esc(n)}"><span>${esc(n)}</span><small>${byAgentName(n).length} build${byAgentName(n).length===1?'':'s'}</small></button>`).join('');
  document.querySelectorAll('[data-agent]').forEach(el=>el.onclick=()=>{selectedAgent=el.dataset.agent;selectedBuild=null;render();agentList()});
@@ -210,20 +212,26 @@ function statFormat(n,v){return /CRIT|Ratio/.test(n)?Number(v).toFixed(1)+'%':Nu
 function selectOptions(options,value){return options.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(t)}</option>`).join('')}
 const numberInput=(field,value,min,max)=>`<input type="number" data-field="${field}" min="${min}" max="${max}" step="1" value="${esc(value)}" />`;
 function render(){
- const b=current(), options=byAgent();
+ const options=byAgentName(selectedAgent), entry=currentEntry(options), b=entry?.build;
  $('showBuildHistory').checked=showBuildHistory;
  $('buildSelect').hidden=options.length<2;
  renderBuildLoadoutActions(b);
  if(!b){$('agentName').textContent='No agents loaded yet';$('metaLine').textContent='Import a build or create one';$('buildSelect').innerHTML='';$('editor').hidden=true;$('content').innerHTML='<div class="empty">No builds here yet. Use <strong>Add agent manually</strong> or <strong>Import JSON</strong> to get started.</div>';return;}
  refreshDerived(b);$('agentName').textContent=b.agent;
- const title=b.snapshot||'Saved build';
- const description=b.enkaArchived?`${title} · Enka history`:title;
- $('metaLine').textContent=`Agent ID ${b.agent_id} · ${description} · ${editing?'Editing':'Viewing'}`;
- $('buildSelect').innerHTML=options.map(x=>`<option value="${esc(x.build_id)}" ${String(x.build_id)===String(b.build_id)?'selected':''}>${esc(x.snapshot||'Saved build')}${x.enkaArchived?' · Enka history':''} · M${esc(x.mindscape)} · #${esc(x.build_id)}</option>`).join('');
+ $('metaLine').textContent=`Agent ID ${b.agent_id} · ${buildEntryTitle(entry)} · ${editing?'Editing':'Viewing'}`;
+ $('buildSelect').innerHTML=options.map(option=>{
+  const x=option.build;
+  return `<option value="${esc(x.build_id)}" ${x===b?'selected':''}>${esc(buildEntryTitle(option))} · M${esc(x.mindscape)} · #${esc(x.build_id)}</option>`;
+ }).join('');
  $('editToggle').textContent=editing?'Done editing':'Edit this build';$('editToggle').setAttribute('aria-pressed',String(editing));
  $('editor').hidden=!editing;
  if(editing)renderEditor(b);
- renderView(b);
+ renderView(b,entry.live);
+}
+function buildEntryTitle({build,live}){
+ const title=build.snapshot||'Saved build';
+ if(live&&title!=='Current showcase')return title+' · Current showcase';
+ return build.enkaArchived?title+' · Enka history':title;
 }
 function renderEditor(b){
  const opts=Object.entries(DATA.lookup.weapons).map(([id,name])=>[id,`${name} (${id})`]);if(b.weapon&&!DATA.lookup.weapons[b.weapon.id])opts.push([b.weapon.id,`W-Engine #${b.weapon.id}`]);
@@ -243,7 +251,7 @@ function renderEditor(b){
  }
  $('editor').innerHTML=top;
 }
-function renderView(b){
+function renderView(b,live){
  const c=calculate(b),w=b.weapon;
  let out=`<div class="grid" style="margin-top:15px"><div class="tile"><span>Agent level</span><strong>${esc(b.agent_level)}</strong></div><div class="tile"><span>Mindscape</span><strong>M${esc(b.mindscape)}</strong></div><div class="tile"><span>Core enhancement</span><strong>${'ABCDEF'[b.core_enhancement-1]||'—'}</strong></div><div class="tile"><span>Drive Discs</span><strong>${b.discs.length}/6</strong></div><div class="tile"><span>W-Engine</span><strong>${w?'Lv '+esc(w.level)+' · S'+esc(w.refinement):'None'}</strong></div></div>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Equipped W-Engine</h3>${w?`<strong style="font-size:18px">${esc(serverName('weapon',w.id,w.name))}</strong><p class="muted">ID ${esc(w.id)} · ${esc(w.rarity)} · Level ${esc(w.level)} · Ascension ${esc(w.break_level)} · Refinement S${esc(w.refinement)}</p>${c&&c.engP?`<div class="flex"><span class="badge">${esc(label(c.engP))} ${fmt(c.engP,c.engMain)} (approx.)</span><span class="badge">${esc(label(c.secP))} ${fmt(c.secP,c.engSec)} (approx.)</span></div>`:''}`:'No W-Engine saved'}</section>`;
@@ -252,7 +260,7 @@ function renderView(b){
  out+=`<section class="panel"><h3 class="sectionTitle">Equipped sets</h3><div class="flex">${Object.entries(b.set_ids).map(([id,n])=>`<span class="badge">${n}× ${esc(serverName('set',id,DATA.lookup.discs[id]||id))}</span>`).join('')||'None'}</div></section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Drive Discs · Main stats and substats</h3>${equipmentLegend()}<div class="discGrid">${b.discs.slice().sort((a,b)=>a.slot-b.slot).map(d=>`<article class="disc"><h4>Slot ${d.slot} · ${esc(d.rarity)} · +${d.level}</h4><div class="muted">${esc(serverName('set',d.set_id,d.set))}</div>${buildDiscOwnership(d,b.agent_id)}<div class="mainstat">${d.main.map(x=>`${esc(x.stat)} ${esc(x.display)}`).join(', ')}</div><table><tbody>${d.substats.map(s=>`<tr><td>${esc(s.stat)} <small>×${esc(s.rolls??'—')}</small></td><td>${esc(s.display)}</td></tr>`).join('')}</tbody></table></article>`).join('')}</div></section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Drive Disc contributions</h3><div class="statRow">${Object.entries(b.gear_only_props_raw).sort((a,b)=>a[0]-b[0]).map(([id,val])=>`<div><label>${esc(label(id))}</label><b>${esc(fmt(id,val))}</b></div>`).join('')||'<span class="muted">No disc stats</span>'}</div><p class="muted">Excludes innate base stats, W-Engine effects and set bonuses. Uses Enka's approximate Drive Disc main-stat formula; substat rolls are exact.</p></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">Build ${esc(b.build_id)} · ${esc(b.snapshot)} · ${b.live?'Latest showcase':'Saved build'} · Promotion ${esc(b.promotion)} · Obtained ${b.other?.ObtainmentTimestamp?new Date(b.other.ObtainmentTimestamp*1000).toLocaleDateString('en-US'):'Unknown'}</p></section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">Build ${esc(b.build_id)} · ${esc(b.snapshot)} · ${live?'Latest showcase':'Saved build'} · Promotion ${esc(b.promotion)} · Obtained ${b.other?.ObtainmentTimestamp?new Date(b.other.ObtainmentTimestamp*1000).toLocaleDateString('en-US'):'Unknown'}</p></section>`;
  $('content').innerHTML=out;
 }
 function applyChange(el){const b=current();if(!b)return;const field=el.dataset.field,skill=el.dataset.skill,weapon=el.dataset.weapon,slot=+(el.dataset.disc||0),property=el.dataset.prop,subIdx=el.dataset.sub;
@@ -476,6 +484,7 @@ function openAccount(uid,data={},options={}){
  }else if(!showBuildHistory&&!editing){
   selectedBuild=null;
  }
+ const cleanedLoadouts=cleanSavedLoadouts();
  if(!builds.some(b=>b.agent===selectedAgent))selectedAgent=builds[0]?.agent||'';
  $('accountTitle').textContent=prettyAccount(activeUid,loadedProfile);
  $('refreshBtn').hidden=activeUid==='imported';
@@ -487,7 +496,7 @@ function openAccount(uid,data={},options={}){
   history.replaceState(null,'',url);
   localStorage.setItem(LAST_ACCOUNT_KEY,activeUid);
  }catch{}
- if(legacy&&data.builds?.length)store();
+ if(cleanedLoadouts||(legacy&&data.builds?.length))store();
 }
 function normalizeAvatar(raw,id,labelText,origin,buildId){
  const aid=+(raw?.Id??id);

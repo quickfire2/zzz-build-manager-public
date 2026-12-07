@@ -2,13 +2,13 @@
 
 The static site looks up public Enka showcases and saves builds, equipment and loadouts in your browser by game UID. See the [hosting instructions](ZZZ_Public_Build_Manager_GitHub_Pages/README.md) for GitHub Pages and the Enka proxy.
 
-**Agents** shows one build per character by default, with the current Enka showcase taking priority. Turn on **Show build history** to see additional snapshots, including older Enka entries retained in your browser.
+**Agents** shows one build per character by default. When a showcased build matches an Enka snapshot, the two appear as one entry. Turn on **Show build history** to see distinct older snapshots.
 
 ## Drive Disc workflows
 
 - **Drive Disc Inventory** shows the latest known disc stats, locks, trash marks and equipped agents. A disc that disappears from the public showcase keeps its last known owner. To mark a disc available for borrowing, verify in game that it is unequipped.
 - **Import scanner JSON** accepts individual sets or larger ZZZ-Scanner.Next exports. An exact match can reuse a known UID. Identical candidates can be reviewed manually, and separate rows from one scan keep separate identities.
-- **Saved Loadouts** keeps the original stats and six slot references. **Save all builds as loadouts** captures the current UID’s builds and skips build snapshots you already saved. Restore creates an editable copy in the build editor.
+- **Saved Loadouts** keeps the original stats and six slot references. Default names use the agent and the build date when available. Identical loadouts are combined, including any notes and preferred status. **Restore in build editor** creates an editable copy for experimenting with variants.
 - **Equipment Conflicts** checks selected agent builds together. Group them by team when planning multiple teams.
 - **Swap Checklist** records what to move and where to return the discs. For gear outside the showcase, record its original location after checking in game. Completion marks are separate from Enka observations.
 - **Export JSON backup** keeps the account's builds, disc inventory, reservations, ownership, loadouts and checklists. Import merges the backup into its UID.

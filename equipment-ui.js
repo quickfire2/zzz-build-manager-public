@@ -355,6 +355,25 @@ function backfillLoadoutStats() {
   if (changed) store();
 }
 
+function retargetLoadouts(removed) {
+  if (!removed.size) return;
+  loadoutId = removed.get(loadoutId) || loadoutId;
+  compareId = removed.get(compareId) || compareId;
+  if (editingLoadout) editingLoadout.id = removed.get(editingLoadout.id) || editingLoadout.id;
+  if (dialogContext?.id) dialogContext.id = removed.get(dialogContext.id) || dialogContext.id;
+  const keys = new Map([...removed].map(([from, to]) => ['loadout:' + from, 'loadout:' + to]));
+  teamSelections = [...new Map(teamSelections.map(row => {
+    const key = keys.get(row.key) || row.key;
+    return [JSON.stringify([key, row.team]), {...row, key}];
+  })).values()];
+}
+
+function cleanSavedLoadouts() {
+  const {changed, removed} = Equipment.deduplicateLoadouts(equipment);
+  retargetLoadouts(removed);
+  return changed;
+}
+
 const loadoutDialog = document.createElement('dialog');
 loadoutDialog.className = 'loadout-dialog';
 loadoutDialog.innerHTML = `<form id="loadoutForm">
@@ -369,10 +388,11 @@ document.body.append(loadoutDialog);
 $('cancelLoadout').onclick = () => loadoutDialog.close();
 let dialogContext;
 function openLoadoutDialog(mode, loadout, build) {
-  dialogContext = {mode, id: loadout?.id, buildId: build?.build_id, uid: activeUid};
+  const defaultName = build ? Equipment.defaultLoadoutName(build) : loadout.name;
+  dialogContext = {mode, id: loadout?.id, buildId: build?.build_id, uid: activeUid, defaultName};
   $('loadoutDialogTitle').textContent = mode === 'details' ? 'Edit loadout details' : 'Save loadout';
   const fields = $('loadoutForm').elements;
-  fields.loadoutName.value = loadout?.name || '';
+  fields.loadoutName.value = defaultName;
   fields.notes.value = loadout?.notes || '';
   loadoutDialog.showModal();
   fields.loadoutName.focus();
@@ -380,7 +400,7 @@ function openLoadoutDialog(mode, loadout, build) {
 
 $('loadoutForm').addEventListener('submit', event => {
   event.preventDefault();
-  const {mode, id, buildId, uid} = dialogContext;
+  const {mode, id, buildId, uid, defaultName} = dialogContext;
   if (uid !== activeUid) return loadoutDialog.close();
   const fields = event.currentTarget.elements;
   const name = fields.loadoutName.value.trim();
@@ -391,11 +411,15 @@ $('loadoutForm').addEventListener('submit', event => {
     return;
   }
   const at = Date.now();
-  if (mode === 'details') Object.assign(equipment.loadouts[id], {name, notes, modifiedAt: at});
-  else {
+  let savedName = name;
+  if (mode === 'details') {
+    const loadout = equipment.loadouts[id];
+    Object.assign(loadout, {name, notes, autoName: loadout.autoName && name === defaultName, modifiedAt: at});
+  } else {
     const build = builds.find(b => b.build_id === buildId);
     if (!build) return loadoutDialog.close();
-    const saved = Equipment.saveLoadout(equipment, build, {name, notes}, summarizeLoadout, at, id);
+    const saved = Equipment.saveLoadout(equipment, build, {name, notes, autoName: name === defaultName}, summarizeLoadout, at);
+    savedName = saved.name;
     loadoutId = saved.id;
     loadoutAgent = String(saved.agentId);
   }
@@ -403,7 +427,7 @@ $('loadoutForm').addEventListener('submit', event => {
   loadoutDialog.close();
   render();
   renderEquipmentView();
-  notify(`Saved loadout “${name}”.`);
+  notify(`Saved loadout “${savedName}”.`);
 });
 $('loadoutForm').elements.loadoutName.addEventListener('input', event => event.target.setCustomValidity(''));
 
@@ -423,6 +447,7 @@ $('updateLoadoutBtn').onclick = () => {
   const build = current(), loadout = equipment.loadouts[editingLoadout?.id];
   if (!build || build.build_id !== editingLoadout.buildId || !loadout) return;
   const saved = Equipment.saveLoadout(equipment, build, loadout, summarizeLoadout, Date.now(), loadout.id);
+  if (saved.id !== loadout.id) retargetLoadouts(new Map([[loadout.id,saved.id]]));
   editingLoadout = null;
   store();
   render();
@@ -469,7 +494,8 @@ function renderLoadouts() {
 }
 
 function saveAllBuildsAsLoadouts() {
-  const created = Equipment.saveMissingLoadouts(equipment, builds, summarizeLoadout, Date.now());
+  const choices = Equipment.buildEntries(equipment, builds).map(entry => entry.build);
+  const created = Equipment.saveMissingLoadouts(equipment, choices, summarizeLoadout, Date.now());
   if (!created.length) {
     notify('All builds for this UID are already saved as loadouts.');
     return;
@@ -479,7 +505,7 @@ function saveAllBuildsAsLoadouts() {
   renderLoadouts();
   equipmentRoot.querySelector('[data-eq-action="save-all-loadouts"]')?.focus({preventScroll: true});
   const agents = new Set(created.map(loadout => loadout.agentId)).size;
-  const skipped = builds.length - created.length;
+  const skipped = choices.length - created.length;
   const count = `${created.length} loadout${created.length === 1 ? '' : 's'} for ${agents} agent${agents === 1 ? '' : 's'}`;
   notify((persisted ? 'Saved ' : 'Created ') + count + '.' +
     (skipped ? ` ${skipped} already saved.` : '') +
@@ -506,12 +532,12 @@ function loadoutPreview(loadout, all) {
   const other = equipment.loadouts[compareId];
   return `<div class="equipment-list-heading"><div><h3>${esc(name)}</h3><p class="hint">${esc(build.agent)} · Created ${esc(dateText(createdAt))} · Updated ${esc(dateText(modifiedAt))}</p></div>
     ${loadout.preferred ? badge('reserved', 'Preferred loadout') : ''}</div>
+    ${loadout.alternateNames?.length ? `<p class="hint">Also named ${esc(loadout.alternateNames.join(', '))}</p>` : ''}
     ${notes ? `<p class="loadout-notes">${esc(notes)}</p>` : ''}
     <div class="flex loadout-actions">
       ${loadoutButton('editor-restore','Restore in build editor',id,'small')}
       ${loadoutButton('editor-update','Edit equipment',id)}
       ${loadoutButton('edit-details','Rename or edit notes',id)}
-      ${loadoutButton('duplicate-loadout','Duplicate',id)}
       ${loadoutButton('prefer-loadout',loadout.preferred ? 'Clear preferred' : 'Make preferred',id)}
       ${loadoutButton('create-plan','Create swap checklist',id)}
       ${loadoutButton('delete-loadout','Delete',id,'danger small')}
@@ -813,7 +839,6 @@ const equipmentActions = {
   'editor-restore': id => openLoadoutInEditor(equipment.loadouts[id],false),
   'editor-update': id => openLoadoutInEditor(equipment.loadouts[id],true),
   'edit-details': id => openLoadoutDialog('details',equipment.loadouts[id]),
-  'duplicate-loadout': id => {loadoutId=Equipment.duplicateLoadout(equipment,id,Date.now()).id;store();renderLoadouts()},
   'prefer-loadout': id => {Equipment.preferLoadout(equipment,id,Date.now());store();renderLoadouts()},
   'create-plan': id => beginChecklist(equipment.loadouts[id]),
   'delete-loadout': id => {
