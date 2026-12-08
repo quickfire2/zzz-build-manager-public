@@ -165,9 +165,9 @@ function latestBuild(options){
  if(live)return live;
  const listed=options.filter(({build:b})=>b.origin==='enka-saved'&&!b.enkaArchived);
  if(listed.length){
-  // Enka saved entries have numeric IDs but no update timestamp in the profile response.
-  const cached=entry=>Number(Equipment.cachedShowcase(entry.build));
-  return listed.sort((a,b)=>cached(a)-cached(b)||Equipment.enkaBuildId(b.build)-Equipment.enkaBuildId(a.build))[0];
+  const saved=listed.filter(entry=>!Equipment.cachedShowcase(entry.build));
+  const latest=Equipment.latestSavedBuild((saved.length?saved:listed).map(entry=>entry.build));
+  return listed.find(entry=>entry.build===latest);
  }
  const time=b=>Math.max(Number(b?.modifiedAt)||0,Number(b?.observedAt)||0,Number(b?.build_id)||0);
  return options.reduce((latest,entry)=>time(entry.build)>=time(latest?.build)?entry:latest,null);
@@ -240,6 +240,7 @@ function renderEditor(b){
  top+=`<h4>Skills</h4><div class="edit-grid">${skillOrder.map(k=>`<label>${esc(k)}<input type="number" min="1" max="16" step="1" data-skill="${esc(k)}" value="${esc(b.skills[k]??1)}"></label>`).join('')}</div>`;
  top+=`<h4>W-Engine</h4><div class="edit-grid"><label class="wide">Equipped engine<select data-weapon="id"><option value="">None</option>${selectOptions(opts,b.weapon?.id||'')}</select></label>${[['level','Level',1,60],['break_level','Ascension',0,5],['refinement','Refinement',1,5]].map(([f,label,mi,ma])=>`<label>${label}<input type="number" data-weapon="${f}" value="${esc(b.weapon?.[f]??(f==='refinement'?1:0))}" min="${mi}" max="${ma}" ${!b.weapon?'disabled':''}></label>`).join('')}</div>`;
  top+=`<div class="disc-editor-head"><h4>Drive Discs</h4><span class="muted">Set, main stat, and individual substat rolls</span></div>`;
+ top+=borrowingOption();
  for(let slot=1;slot<=6;slot++){
   const d=b.discs.find(x=>x.slot===slot);
   if(!d){top+=`<div class="edit-disc"><strong>Disc ${slot} · Empty</strong>${inventoryPicker(b,slot)}<button type="button" data-add-disc="${slot}" class="btn alt">Equip disc</button></div>`;continue}
@@ -296,6 +297,7 @@ function applyChange(el){const b=current();if(!b)return;const field=el.dataset.f
  editedBuild(b);refreshDerived(b);store();render();
 }
 $('editor').addEventListener('change',e=>{
+ if(e.target.matches('[data-include-saved-borrowing]'))return updateBorrowingOption(e.target);
  if(e.target.matches('[data-field], [data-skill], [data-weapon], [data-disc]'))applyChange(e.target);
  if(e.target.matches('[data-inventory-slot]'))applyInventoryDisc(e.target);
 });
@@ -473,6 +475,7 @@ function openAccount(uid,data={},options={}){
   }
  }
  Equipment.seedSnapshots(equipment,builds,Date.parse(data.editedAt)||0);
+ const migratedSavedBuilds=equipment.savedBuildsAt===null&&Equipment.observeSavedBuilds(equipment,rawBackup,0);
  if(refs)backfillLoadoutStats();
  if(!options.keepView||oldUid!==activeUid){
   if(oldUid&&oldUid!==activeUid){
@@ -496,7 +499,7 @@ function openAccount(uid,data={},options={}){
   history.replaceState(null,'',url);
   localStorage.setItem(LAST_ACCOUNT_KEY,activeUid);
  }catch{}
- if(cleanedLoadouts||(legacy&&data.builds?.length))store();
+ if(migratedSavedBuilds||cleanedLoadouts||(legacy&&data.builds?.length))store();
 }
 function normalizeAvatar(raw,id,labelText,origin,buildId){
  const aid=+(raw?.Id??id);
@@ -551,7 +554,11 @@ function convertSaved(data){
  return Object.entries(data).flatMap(([id,entries])=>Array.isArray(entries)?entries.map((e,i)=>{
   const build=normalizeAvatar(e?.avatar_data,+e?.avatar_id||+id,
    String(e?.name||(e?.live?'Saved showcase':'Enka saved build')),'enka-saved',e?.id||`saved-${id}-${i}`);
-  if(build)build.enkaShowcase=!!e.live;
+  if(build){
+   build.enkaShowcase=!!e.live;
+   build.savedAt=Equipment.savedBuildTimestamp(e);
+   if(e.archived===true||e.is_archived===true)build.enkaArchived=true;
+  }
   return build;
  }).filter(Boolean):[]);
 }
@@ -623,14 +630,16 @@ async function lookupUid(uid,{force=false}={}){
   const showcase=convertShowcase(full);
   for(const build of showcase)build.observedAt=observedAt;
   const owner=full?.owner;
-  let saved=[],observedSaved=false,warning='';
+  let saved=[],savedBuildsAt=null,warning='';
   if(owner?.username&&owner?.hash){
    try{
     const response=await apiGet(`/api/profile/${encodeURIComponent(owner.username)}/hoyos/${encodeURIComponent(owner.hash)}/builds/`);
     if(!response||typeof response!=='object'||Array.isArray(response)||
-       !Object.values(response).every(Array.isArray))throw Error('Unrecognized build list');
+       !Object.values(response).every(entries=>Array.isArray(entries)&&entries.every(entry=>entry?.avatar_data))) {
+     throw Error('Unrecognized build list');
+    }
     saved=convertSaved(response);
-    observedSaved=true;
+    savedBuildsAt=Date.now();
    }catch(e){warning=` Saved Enka builds are temporarily unavailable (${e.message}).`}
   }
   if(request!==activeRequest)return;
@@ -640,6 +649,9 @@ async function lookupUid(uid,{force=false}={}){
   const next=Equipment.hydrate(clone(local?.equipment||{}));
   // Only this endpoint, fetched live for the active UID, can confirm ownership.
   if(observedShowcase)Equipment.observeShowcase(next,showcase,observedAt);
+  const observedSaved=savedBuildsAt!==null;
+  if(observedSaved)Equipment.observeSavedBuilds(next,saved,savedBuildsAt);
+  else if(full?.PlayerInfo&&!owner)Equipment.observeSavedBuilds(next,[],observedAt);
   const visibility={observedShowcase,observedSaved};
   openAccount(uid,{builds:mergeEnkaBuilds(local?.builds||[],incoming,visibility),equipment:next,
    baseline:observedShowcase||observedSaved?mergeEnkaBuilds(local?.baseline||[],incoming,visibility):local?.baseline,
