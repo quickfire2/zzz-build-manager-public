@@ -2,7 +2,9 @@
 const equipmentRoot = $('equipmentWorkspace');
 const statusNames = {
   available: 'Available · verified in game',
-  occupied: 'Occupied · Enka',
+  occupied: 'Equipped · Live showcase',
+  'saved-build': 'Equipped · Saved build',
+  'ownership-conflict': 'Ownership conflict',
   'last-known': 'Last known owner',
   unknown: 'Unknown ownership',
   reserved: 'Reserved',
@@ -60,7 +62,7 @@ function badge(status, text = statusNames[status]) {
 
 function equipmentLegend() {
   return `<div class="equipment-legend" aria-label="Equipment status legend">
-    ${['available', 'occupied', 'last-known', 'reserved', 'conflict', 'unknown'].map(status => badge(status)).join('')}
+    ${['available', 'occupied', 'saved-build', 'last-known', 'ownership-conflict', 'reserved', 'conflict', 'unknown'].map(status => badge(status)).join('')}
   </div>`;
 }
 
@@ -100,9 +102,13 @@ function discLabel(disc) {
   return disc.uid ? `UID ${disc.uid}` : `Local ${disc.key.split(':').at(-1).slice(-8)}`;
 }
 
-function ownerText(id) {
-  const owner = Equipment.ownership(equipment, id);
+function ownerAgents(owner) {
+  return [owner.agentId, owner.lastAgentId, ...(owner.candidates || []).map(claim => claim.agentId)].filter(Boolean);
+}
+
+function ownerText(id, owner = Equipment.ownership(equipment, id)) {
   if (owner.status === 'available') return owner.lastAgentId ? `Last on ${agentName(owner.lastAgentId)}` : 'Verified unequipped';
+  if (owner.candidates) return owner.candidates.map(claim => agentName(claim.agentId)).join(', ');
   return owner.agentId ? agentName(owner.agentId) : 'Owner unknown';
 }
 
@@ -112,7 +118,7 @@ function ownerBadges(id, recipient, conflict = false, references = []) {
   const item = equipment.discs[id];
   return `<div class="equipment-ownership flex">
     ${badge(owner.status)}
-    ${owner.agentId || owner.lastAgentId ? `<span>${esc(ownerText(id))}</span>` : ''}
+    ${ownerAgents(owner).length ? `<span>${esc(ownerText(id, owner))}</span>` : ''}
     ${reserved ? badge('reserved', 'Reserved for ' + agentName(reserved)) : ''}
     ${recipient && reserved && recipient !== reserved ? badge('conflict', 'Reserved for another agent') : ''}
     ${conflict ? badge('conflict') : ''}
@@ -138,20 +144,45 @@ function buildDiscOwnership(disc, agentId) {
   return ownerBadges(id, +agentId, false, otherAgents);
 }
 
+function borrowingOption() {
+  return `<label class="borrowing-option"><input type="checkbox" data-include-saved-borrowing
+    ${equipment.includeSavedBorrowing ? 'checked' : ''}> Include saved-build discs in borrowing suggestions</label>`;
+}
+
+function updateBorrowingOption(input) {
+  equipment.includeSavedBorrowing = input.checked;
+  store();
+  if (equipmentView === 'inventory') {
+    inventoryFilters.page = 0;
+    renderInventoryResults();
+  } else {
+    render();
+    $('editor').querySelector('[data-include-saved-borrowing]')?.focus({preventScroll:true});
+  }
+}
+
 function inventoryPicker(build, slot) {
   const discs = Object.values(equipment.discs).filter(disc => disc.slot === slot);
   const suggested = new Set(Equipment.borrowingCandidates(equipment, slot).map(disc => disc.key));
   const currentDisc = build.discs.find(disc => disc.slot === slot);
+  const owners = new Map(discs.map(disc => [disc.key, Equipment.ownership(equipment, disc.key)]));
   const options = discs.sort((a, b) => kindLabel(a).localeCompare(kindLabel(b)) || b.level - a.level)
-    .map(disc => [disc.key, `${discTitle(disc)} · ${ownerText(disc.key)}${Equipment.reservation(equipment, disc.key) ?
-      ' · Reserved for ' + agentName(Equipment.reservation(equipment, disc.key)) : ''} · ${discLabel(disc)}`]);
+    .map(disc => {
+      const owner = owners.get(disc.key);
+      const reservation = Equipment.reservation(equipment, disc.key);
+      const source = owner.status === 'saved-build' || owner.status === 'ownership-conflict' ? ' · ' + statusNames[owner.status] : '';
+      return [disc.key, `${discTitle(disc)} · ${ownerText(disc.key, owner)}${source}${reservation ?
+        ' · Reserved for ' + agentName(reservation) : ''} · ${discLabel(disc)}`];
+    });
   function group(name, entries) {
     return entries.length ? `<optgroup label="${name}">${selectOptions(entries, '')}</optgroup>` : '';
   }
   return `<div class="inventory-picker">
     <label>Inventory disc for slot ${slot}<select data-inventory-slot="${slot}">
       <option value="">${currentDisc ? 'Keep build disc' : 'Choose an inventory disc'}</option>
-      ${group('Available to borrow', options.filter(([id]) => suggested.has(id)))}
+      ${group('Available to borrow', options.filter(([id]) => suggested.has(id) && owners.get(id).status === 'available'))}
+      ${group('Saved-build suggestions · verify before borrowing',
+        options.filter(([id]) => suggested.has(id) && owners.get(id).status === 'saved-build'))}
       ${group('Other inventory discs', options.filter(([id]) => !suggested.has(id)))}
     </select></label>
     ${currentDisc ? `<button type="button" class="btn alt small" data-empty-slot="${slot}">Empty slot</button>` : ''}
@@ -172,7 +203,9 @@ function applyInventoryDisc(input) {
   store();
   render();
   const reserved = Equipment.reservation(equipment, key);
+  const owner = Equipment.ownership(equipment, key);
   if (reserved && reserved !== Number(b.agent_id)) notify(`Slot ${slot} uses a disc reserved for ${agentName(reserved)}.`);
+  else if (['saved-build', 'ownership-conflict'].includes(owner.status)) notify(`Slot ${slot} · Verify this disc’s owner in game before borrowing.`);
 }
 
 function heading(title, detail = '', actions = '') {
@@ -188,10 +221,8 @@ const inventoryPageSize = 36;
 function renderInventory() {
   const discs = Object.values(equipment.discs);
   const sets = [...new Set(discs.map(kindLabel))].sort();
-  const owners = [...new Set(discs.map(disc => {
-    const owner = Equipment.ownership(equipment, disc.key);
-    return owner.agentId || owner.lastAgentId;
-  }).filter(Boolean))].map(id => [id, agentName(id)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const owners = [...new Set(discs.flatMap(disc => ownerAgents(Equipment.ownership(equipment, disc.key))))]
+    .map(id => [id, agentName(id)]).sort((a, b) => a[1].localeCompare(b[1]));
   const stats = [...new Set(discs.flatMap(disc => [...disc.main, ...disc.substats].map(s => s.stat)))].sort();
   const f = inventoryFilters;
   equipmentRoot.innerHTML = heading('Drive Disc Inventory',
@@ -204,11 +235,13 @@ function renderInventory() {
       <label>Minimum level<input id="inventoryMin" type="number" min="0" max="15" value="${esc(f.min)}"></label>
       <label>Maximum level<input id="inventoryMax" type="number" min="0" max="15" value="${esc(f.max)}"></label>
       ${selectField('Stat','inventoryStat',[['','Any stat'],...stats.map(stat => [stat, stat])],f.stat)}
-      ${selectField('Current or last owner','inventoryOwner',[['','All agents'],...owners],f.owner)}
-      ${selectField('Status','inventoryStatus',[['','All discs'],...Object.entries(statusNames).filter(([key])=>key!=='reported')],f.status)}
+      ${selectField('Owner','inventoryOwner',[['','All agents'],...owners],f.owner)}
+      ${selectField('Status','inventoryStatus',[['','All discs'], ['borrowable','Borrowing candidates'],
+        ...Object.entries(statusNames).filter(([key])=>key!=='reported')],f.status)}
       ${selectField('Sort by','inventorySort', [['level-desc','Level ↓'],['level-asc','Level ↑'],['set','Set'],['slot','Slot'],
         ['stat','Selected stat value ↓'],['owner','Owner'],['status','Status'],['updated','Recently updated']], f.sort)}
       <button class="btn alt small" type="button" data-eq-action="clear-inventory">Clear filters</button>
+      ${borrowingOption()}
     </div><div id="inventoryResults"></div>`;
   renderInventoryResults();
 }
@@ -232,6 +265,7 @@ function renderInventoryResults() {
     if (f.status === 'reserved') return Boolean(Equipment.reservation(equipment, disc.key));
     if (f.status === 'conflict') return (selectedDiscs.get(disc.key)?.length || 0) > 1;
     if (f.status === 'pending') return isPending(disc);
+    if (f.status === 'borrowable') return Equipment.canBorrow(equipment, disc, owners.get(disc.key));
     return owners.get(disc.key).status === f.status;
   };
   const filtered = discs.filter(disc => {
@@ -240,9 +274,9 @@ function renderInventoryResults() {
       (!f.slot || String(disc.slot) === f.slot) &&
       (f.min === '' || disc.level >= Number(f.min)) && (f.max === '' || disc.level <= Number(f.max)) &&
       (!f.stat || statValue(disc) !== -Infinity) &&
-      (!f.owner || String(owner.agentId || owner.lastAgentId) === f.owner) &&
+      (!f.owner || ownerAgents(owner).some(id => String(id) === f.owner)) &&
       statusMatch(disc) &&
-      (!query || `${discTitle(disc)} ${ownerText(disc.key)} ${discLabel(disc)}`.toLowerCase().includes(query));
+      (!query || `${discTitle(disc)} ${ownerText(disc.key, owner)} ${discLabel(disc)}`.toLowerCase().includes(query));
   });
   const sorts = {
     'level-desc': (a,b) => b.level - a.level,
@@ -250,7 +284,7 @@ function renderInventoryResults() {
     set: (a,b) => kindLabel(a).localeCompare(kindLabel(b)),
     slot: (a,b) => a.slot - b.slot,
     stat: (a,b) => statValue(b) - statValue(a),
-    owner: (a,b) => ownerText(a.key).localeCompare(ownerText(b.key)),
+    owner: (a,b) => ownerText(a.key, owners.get(a.key)).localeCompare(ownerText(b.key, owners.get(b.key))),
     status: (a,b) => owners.get(a.key).status.localeCompare(owners.get(b.key).status),
     updated: (a,b) => (b.updatedAt || 0) - (a.updatedAt || 0)
   };
@@ -282,11 +316,14 @@ function inventoryCard(disc, agentChoices, references, index, conflict) {
   return `<article class="disc equipment-card">
     <h3>${esc(kindLabel(disc))}</h3><p class="hint">Slot ${esc(disc.slot)} · ${esc(disc.rarity)} · +${esc(disc.level)} · ${esc(discLabel(disc))}</p>
     ${ownerBadges(id, null, conflict, [...(references || [])].map(agentName))}
-    ${owner.transferredAt ? `<p class="hint">Moved from ${esc(agentName(owner.previousAgentId))} · ${esc(dateText(owner.transferredAt))}</p>` : ''}
+    ${owner.status === 'saved-build' ? `<p class="hint">${owner.savedAt ?
+      'Build saved ' + esc(dateText(owner.savedAt)) : 'Build capture date unavailable'}</p>` : ''}
+    ${owner.lastConfirmedAt ? `<p class="hint">Last confirmed on ${esc(agentName(owner.lastAgentId))} · ${esc(dateText(owner.lastConfirmedAt))}</p>` : ''}
+    ${owner.transferredAt ? `<p class="hint">Transfer from ${esc(agentName(owner.previousAgentId))} observed ${esc(dateText(owner.transferredAt))}</p>` : ''}
     <p class="mainstat">${esc(statsLine(disc.main))}</p>
     ${disc.substats.length ? `<ul class="equipment-stats">${disc.substats.map(stat => `<li>${esc(stat.stat)} <strong>${esc(stat.display)}</strong>${stat.rolls ? ` <small>×${esc(stat.rolls)}</small>` : ''}</li>`).join('')}</ul>` : ''}
     <p class="hint">${flags.join(' · ')}${identical ? ' · Identical stats in inventory' : ''}</p>
-    <p class="hint">${esc(disc.source)} · ${esc(dateText(disc.updatedAt))}${disc.scannedAt ?
+    <p class="hint">${esc(disc.source)} · Inventory updated ${esc(dateText(disc.updatedAt))}${disc.scannedAt ?
       ` · Scan #${esc(disc.scanNumber)}` : ''}</p>
     <label>Reservation<select data-reserve-disc="${esc(id)}" aria-label="${esc('Reservation for '+discLabel(disc))}">
       ${selectOptions([['','Not reserved'],...agentChoices],Equipment.reservation(equipment,id) || '')}
@@ -578,12 +615,18 @@ function conflictChoices() {
     key: 'loadout:' + loadout.id, agentId: loadout.agentId, name: loadout.name,
     discRefs: loadout.discRefs, weapon: loadout.build.weapon
   }));
-  const currentBuilds = Object.entries(equipment.layouts).map(([id, layout]) => ({
-    key: 'showcase:' + id, agentId: Number(id),
-    name: layout.at === equipment.showcaseAt ? 'Current showcase' : 'Last showcased build',
-    discRefs: layout.slots, stale: layout.at !== equipment.showcaseAt,
-    weapon: builds.find(b => b.origin === 'showcase' && String(b.agent_id) === id)?.weapon
-  }));
+  const agents = new Set([...Object.keys(equipment.layouts), ...Object.keys(equipment.savedLayouts)]);
+  const currentBuilds = [...agents].flatMap(id => {
+    const layout = Equipment.equipmentLayout(equipment, id);
+    if (!layout) return [];
+    const inferred = layout.status === 'saved-build';
+    const name = inferred ? 'Latest Enka saved build' : layout.status === 'occupied' ? 'Current showcase' : 'Last showcased build';
+    return [{
+      key: (inferred ? 'saved-build:' : 'showcase:') + id, agentId: Number(id),
+      name, discRefs: layout.slots, sourceStatus: layout.status,
+      weapon: inferred ? layout.weapon : builds.find(b => b.origin === 'showcase' && String(b.agent_id) === id)?.weapon
+    }];
+  });
   return [...saved, ...currentBuilds].sort((a, b) => agentName(a.agentId).localeCompare(agentName(b.agentId)));
 }
 
@@ -597,7 +640,7 @@ function renderConflicts() {
   const selected = selectedLoadouts();
   const findChoice = id => choices.find(choice => choice.key === id);
   const choiceOptions = choices.map(choice => [choice.key, `${agentName(choice.agentId)} · ${choice.name}`]);
-  equipmentRoot.innerHTML = heading('Equipment Conflicts', 'Check which saved loadouts or showcased builds can be equipped together.') +
+  equipmentRoot.innerHTML = heading('Equipment Conflicts', 'Check which builds and loadouts can be equipped together.') +
     equipmentLegend() + (choices.length ? `<form id="teamSelectionForm" class="panel team-selection">
       ${selectField('Agent and build','teamLoadout',[['','Choose an agent build'],...choiceOptions],'')}
       ${selectField('Group','teamNumber',[['','Agents'],[1,'Team 1'],[2,'Team 2'],[3,'Team 3']],'')}
@@ -614,23 +657,26 @@ function renderConflicts() {
 
 function conflictReport(selected) {
   const {discs, agents, engines} = Equipment.findConflicts(equipment, selected);
-  const duplicateDiscs = [...discs].filter(([,uses]) => uses.length > 1);
+  const owners = new Map([...discs.keys()].map(id => [id, Equipment.ownership(equipment, id)]));
+  const conflictedDiscs = [...discs].filter(([id,uses]) => uses.length > 1 || owners.get(id).status === 'ownership-conflict');
   const duplicateAgents = [...agents].filter(([,uses]) => uses.length > 1);
   const duplicateEngines = [...engines].filter(([,uses]) => uses.length > 1);
-  const count = duplicateDiscs.length + duplicateAgents.length + duplicateEngines.length;
+  const count = conflictedDiscs.length + duplicateAgents.length + duplicateEngines.length;
   const statIndex = Equipment.indexByStats(Object.values(equipment.discs));
   let warningCount = 0;
   const rows = [...discs].map(([id, uses]) => {
     const item = equipment.discs[id];
     const user = uses[0].agentId;
-    const owner = Equipment.ownership(equipment, id);
+    const owner = owners.get(id);
     const reserved = Equipment.reservation(equipment, id);
     const ambiguous = item?.match === 'pending' ||
       Equipment.matchingChoices(equipment,id,statIndex).some(candidate=>discs.has(candidate.key));
     const warnings = [];
     if (reserved && uses.some(use=>use.agentId!==reserved)) warnings.push('Reservation needs review');
-    if (owner.agentId && uses.some(use=>use.agentId!==owner.agentId)) warnings.push('Borrow from '+agentName(owner.agentId));
-    if (!item || owner.status === 'unknown' || owner.status === 'last-known') warnings.push('Verify equipment in game');
+    if (owner.agentId && uses.some(use=>use.agentId!==owner.agentId)) {
+      warnings.push((owner.status === 'occupied' ? 'Borrow from ' : 'Check ') + agentName(owner.agentId));
+    }
+    if (!item || ['unknown','last-known','saved-build','ownership-conflict'].includes(owner.status)) warnings.push('Verify equipment in game');
     if (ambiguous) warnings.push('Review identical stats');
     warningCount += warnings.length;
     return `<tr><th scope="row">${item ? esc(itemName(item)) : 'Missing disc reference'}
@@ -642,7 +688,8 @@ function conflictReport(selected) {
     <h3>${count ? `${count} conflict${count===1?'':'s'}` : selected.length<2?'One build selected':'No shared equipment conflicts'} </h3>
     ${duplicateAgents.map(([id])=>`<p>${badge('conflict')} ${esc(agentName(id))} is selected more than once.</p>`).join('')}
     ${duplicateEngines.map(([,uses])=>`<p>${badge('conflict')} ${esc(engineText(uses[0].weapon))} is shared by ${esc(uses.map(use=>agentName(use.agentId)).join(', '))}.</p>`).join('')}
-    ${selected.some(use=>use.stale) ? '<p class="hint">Some selections use a last-known showcase. Verify those builds in game.</p>' : ''}
+    ${selected.some(use=>use.sourceStatus === 'last-known' || use.sourceStatus === 'saved-build') ?
+      '<p class="hint">Verify equipment for selections based on saved builds or past showcases.</p>' : ''}
     ${!count && warningCount ? '<p class="hint">Check the reservations, borrowing and ownership details below before equipping.</p>' : ''}
     ${rows.length ? `<div class="equipment-table"><table><thead><tr><th scope="col">Disc</th><th scope="col">Selected builds</th><th scope="col">Ownership and conflicts</th></tr></thead>
       <tbody>${rows.join('')}</tbody></table></div>` : '<p class="hint">These builds have no tracked Drive Discs.</p>'}
@@ -688,9 +735,11 @@ function checklist(plan) {
   const entries = plan[planDirection];
   const restore = planDirection === 'restore';
   const done = entries.filter(step=>plan.completed[step.id]).length;
-  const originalStatus = plan.layoutStatus === 'unknown'
-    ? 'This agent has no known showcase equipment. Verify their original slots in game before borrowing.'
-    : plan.layoutStatus === 'last-known' ? 'The recipient’s equipment is last known. Verify original discs in game before borrowing.' : '';
+  const originalStatus = {
+    unknown: 'Check the recipient’s original slots in game before borrowing.',
+    'last-known': 'The recipient’s equipment comes from a past showcase. Verify original discs in game before borrowing.',
+    'saved-build': 'The recipient’s original equipment comes from a saved Enka build. Verify original discs in game before borrowing.'
+  }[plan.layoutStatus];
   return `<section class="panel">
     <div class="equipment-list-heading"><div><h3>${esc(agentName(plan.agentId)+' · '+plan.loadoutName)}</h3>
       <p class="hint">${esc(dateText(plan.at))} · ${done} of ${entries.length} marked complete</p></div>
@@ -715,25 +764,35 @@ function checklistStep(plan, step, restore) {
   const forwardReported = forward && (plan.completed[forward.id] ||
     (owner.previousAgentId === forward.to && owner.transferredAt > plan.at));
   const verified = (!restore || forwardReported) && !step.verifyOnly && stepIsConfirmed(id,step.to,plan.at);
+  const disputed = step.fromStatus === 'ownership-conflict' || step.destinationStatus === 'ownership-conflict';
   const source = step.from ? agentName(step.from) :
-    step.fromStatus==='unknown' ? 'Locate in game' : 'Inventory';
+    step.fromStatus==='unknown'||disputed&&!restore ? 'Locate in game' : 'Inventory';
   const destination = step.unknownDestination ? 'Original location · verify in game' :
     step.to ? agentName(step.to) : 'Unequipped inventory';
   const recordedSource = step.fromStatus==='reported' || step.fromStatus==='reported-available';
   const reservingAgent = Equipment.reservation(equipment,id);
   const canRecord = !restore && !step.remove && !step.verifyOnly && !plan.completed[step.id] &&
-    (step.fromStatus==='unknown'||step.fromStatus==='last-known'||recordedSource);
+    (['unknown','last-known','saved-build','ownership-conflict'].includes(step.fromStatus)||recordedSource);
+  const suffix = {
+    'last-known': ' (last known)',
+    'saved-build': ' (saved build · verify in game)',
+    reported: ' (reported)',
+    'reported-available': ' (reported)'
+  };
   return `<li><article class="disc checklist-step">
     <label class="checklist-completion"><input type="checkbox" data-complete-step="${esc(step.id)}" aria-label="${esc((step.verifyOnly ? 'Verify ' : 'Mark complete · ')+(disc ? itemName(disc) : 'Drive Disc'))}" ${plan.completed[step.id]?'checked':''}>
       ${esc(step.verifyOnly?'Verified in game':'Mark complete in game')}</label>
     <h4>${esc(disc?itemName(disc):'Unresolved Drive Disc')}</h4>
-    <dl><div><dt>From</dt><dd>${esc(source)}${step.fromStatus==='last-known'?' (last known)':recordedSource?' (reported)':''}</dd></div>
-      <div><dt>To</dt><dd>${esc(destination)}${step.destinationStatus==='last-known'?' (last known)':step.destinationStatus==='reported'?' (reported)':''}</dd></div></dl>
+    <dl><div><dt>From</dt><dd>${esc(source)}${suffix[step.fromStatus] || ''}</dd></div>
+      <div><dt>To</dt><dd>${esc(destination)}${suffix[step.destinationStatus] || ''}</dd></div></dl>
     ${disc ? `<p class="mainstat">${esc(statsLine(disc.main))}</p><p>${esc(statsLine(disc.substats,true)||'No substats')}</p>` : ''}
     <div class="flex">${plan.completed[step.id] ? badge('reported', 'Completed in game · reported') : ''}
       ${verified ? badge('occupied', 'Transfer confirmed by Enka') : ''}
+      ${disputed ? badge('ownership-conflict') : ''}
       ${step.verifyOnly ? badge('last-known','Check if already equipped') : ''}
       ${reservingAgent && step.to && reservingAgent!==step.to ? badge('reserved','Reserved for '+agentName(reservingAgent)) : ''}</div>
+    ${step.fromStatus === 'ownership-conflict' && step.candidateAgents?.length ?
+      `<p class="hint">Saved builds list ${esc(step.candidateAgents.map(agentName).join(', '))}.</p>` : ''}
     ${canRecord ? `<label>Record original location<select data-step-origin="${esc(step.id)}">
       ${selectOptions([['','Choose after checking in game'],['available','Unequipped inventory'],...agentOptions().filter(([id])=>Number(id)!==plan.agentId)],
           recordedSource?(step.from||'available'):'')}
@@ -762,6 +821,7 @@ equipmentRoot.addEventListener('input',event=>{
 });
 equipmentRoot.addEventListener('change',event=>{
   const input = event.target;
+  if(input.matches('[data-include-saved-borrowing]'))return updateBorrowingOption(input);
   if(inventoryFields[input.id]) return filterInventory(input);
   if(input.id==='loadoutAgent'){loadoutAgent=input.value;compareId='';return renderLoadouts()}
   if(input.id==='compareLoadout'){compareId=input.value;return renderLoadouts()}

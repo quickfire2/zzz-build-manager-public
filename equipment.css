@@ -39,9 +39,10 @@
 }
 .status-available { color: #b8f2ce; background: #163a32; border-color: #497c62; }
 .status-occupied { color: #b9ebff; background: #17374b; border-color: #4b7f9a; }
+.status-saved-build { color: #d1d9ff; background: #2a3559; border-color: #697bac; }
 .status-last-known, .status-reported { color: #ffe3a3; background: #40341e; border-color: #917348; }
 .status-reserved { color: #e6d7ff; background: #382d53; border-color: #8269a8; }
-.status-pending, .status-conflict { color: #ffd7df; background: #482632; border-color: #a15c6e; }
+.status-pending, .status-conflict, .status-ownership-conflict { color: #ffd7df; background: #482632; border-color: #a15c6e; }
 .equipment-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
@@ -92,6 +93,16 @@
 .inventory-picker { display: flex; gap: 8px; align-items: end; margin: 8px 0 12px; }
 .inventory-picker label { flex: auto; }
 .inventory-picker button { white-space: nowrap; }
+#equipmentWorkspace .borrowing-option, .editor .borrowing-option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1 / -1;
+  color: var(--mut);
+}
+.borrowing-option input { accent-color: var(--a); }
+.editor .borrowing-option input { width: auto; min-height: 0; }
 .loadout-dialog {
   width: min(480px, calc(100% - 24px));
   color: var(--t);

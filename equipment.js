@@ -8,21 +8,32 @@ const Equipment = (() => {
   const localId = () => 'local:' + newId();
   const enkaId = uid => /^[1-9]\d*$/.test(String(uid ?? '')) ? 'enka:' + uid : null;
   const textKey = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[\s’'_-]/g, '');
+  const savedClaims = new WeakMap();
 
   function hydrate(data = {}) {
     data = data || {};
-    return {
-      version: 1,
+    const state = {
+      version: 2,
       discs: map(data.discs),
       aliases: map(data.aliases),
       owners: map(data.owners),
       reservations: map(data.reservations),
       showcaseAt: Number(data.showcaseAt) || 0,
       layouts: map(data.layouts),
+      showcasedAgents: Array.isArray(data.showcasedAgents) ? data.showcasedAgents.map(Number) : null,
+      savedBuildsAt: Number.isFinite(data.savedBuildsAt) ? data.savedBuildsAt : null,
+      savedLayouts: map(data.savedLayouts),
+      includeSavedBorrowing: data.includeSavedBorrowing,
       scannerImports: map(data.scannerImports),
       loadouts: map(data.loadouts),
       plans: map(data.plans)
     };
+    if (!Array.isArray(state.showcasedAgents)) {
+      state.showcasedAgents = Object.entries(state.layouts)
+        .filter(([, layout]) => layout.at === state.showcaseAt).map(([id]) => Number(id));
+    }
+    indexSavedClaims(state);
+    return state;
   }
 
   function resolve(state, id) {
@@ -84,12 +95,25 @@ const Equipment = (() => {
   }
 
   function ownership(state, id) {
-    const record = state.owners[resolve(state, id)] || {};
+    id = resolve(state, id);
+    const record = state.owners[id] || {};
     if (record.unequippedAt && record.unequippedAt > (record.at || 0)) {
       return {status: 'available', lastAgentId: record.agentId, at: record.unequippedAt};
     }
-    if (!record.agentId) return {status: 'unknown'};
-    return {...record, status: record.at === state.showcaseAt ? 'occupied' : 'last-known'};
+    if (record.agentId && record.at === state.showcaseAt) return {...record, status: 'occupied'};
+    const claims = (savedClaims.get(state)?.[id] || [])
+      .filter(claim => !record.at || !claim.savedAt || claim.savedAt > record.at);
+    if (claims.length) {
+      const sorted = claims.slice().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      const latest = sorted[0];
+      const history = {lastAgentId: record.agentId, lastConfirmedAt: record.at};
+      if (sorted.length > 1 && (sorted.some(claim => !claim.savedAt) || latest.savedAt === sorted[1].savedAt)) {
+        return {status: 'ownership-conflict', candidates: sorted, ...history};
+      }
+      // An undated snapshot cannot displace a confirmed observation.
+      if (!record.agentId || latest.savedAt > record.at) return {status: 'saved-build', ...latest, ...history};
+    }
+    return record.agentId ? {...record, status: 'last-known'} : {status: 'unknown'};
   }
 
   function verifyUnequipped(state, id, at, verified) {
@@ -198,6 +222,7 @@ const Equipment = (() => {
       state.layouts[agentId] = {at, slots: layout};
     }
     state.showcaseAt = at;
+    state.showcasedAgents = builds.map(build => Number(build.agent_id));
     const uniqueObservations = new Set();
     for (const [id, entries] of observed) {
       // A duplicated UID with contradictory placements is unusable as ownership evidence.
@@ -215,6 +240,79 @@ const Equipment = (() => {
       uniqueObservations.add(id);
     }
     autoMatchShowcase(state, uniqueObservations);
+    indexSavedClaims(state);
+  }
+
+  function savedBuildTimestamp(entry, now = Date.now()) {
+    for (const raw of [entry.snapshot_at, entry.snapshotAt, entry.captured_at, entry.capturedAt,
+      entry.created_at, entry.createdAt]) {
+      let at = null;
+      if (typeof raw === 'number' || /^\d{10}(?:\d{3})?$/.test(String(raw))) {
+        const number = Number(raw);
+        at = number < 1e12 ? number * 1000 : number;
+      } else if (typeof raw === 'string' &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) {
+        at = Date.parse(raw);
+      }
+      if (Number.isFinite(at) && at > 0 && at <= now) return at;
+    }
+    return null;
+  }
+
+  function latestSavedBuild(builds) {
+    const dated = builds.every(build => build.savedAt);
+    return builds.slice().sort((a, b) => (dated ? b.savedAt - a.savedAt : 0) ||
+      enkaBuildId(b) - enkaBuildId(a))[0];
+  }
+
+  function observeSavedBuilds(state, builds, checkedAt) {
+    if (state.savedBuildsAt !== null && checkedAt <= state.savedBuildsAt) return false;
+    const byAgent = new Map();
+    for (const build of builds) {
+      if (build.origin !== 'enka-saved' || build.enkaArchived || cachedShowcase(build)) continue;
+      const agentId = Number(build.agent_id);
+      if (!agentId) continue;
+      if (!byAgent.has(agentId)) byAgent.set(agentId, []);
+      byAgent.get(agentId).push(build);
+    }
+    if (!checkedAt && !byAgent.size) return false;
+    const layouts = map();
+    for (const [agentId, entries] of byAgent) {
+      const latest = latestSavedBuild(entries);
+      if (latest.equipmentVisible === false) continue;
+      const layout = slots.map(slot => enkaId(latest.discs.find(disc => disc.slot === slot)?.uid));
+      const savedAt = latest.savedAt > 0 && (!checkedAt || latest.savedAt <= checkedAt) ? latest.savedAt : null;
+      layouts[agentId] = {slots: layout, savedAt, buildId: enkaBuildId(latest) || null, weapon: copy(latest.weapon)};
+      seedSnapshots(state, [latest], checkedAt);
+    }
+    state.savedLayouts = layouts;
+    state.savedBuildsAt = checkedAt;
+    indexSavedClaims(state);
+    return true;
+  }
+
+  function indexSavedClaims(state) {
+    const index = map();
+    const showcased = new Set(state.showcasedAgents);
+    for (const [id, layout] of Object.entries(state.savedLayouts)) {
+      const agentId = Number(id);
+      if (showcased.has(agentId)) continue;
+      for (const discId of new Set(layout.slots)) {
+        if (!/^enka:[1-9]\d*$/.test(discId || '')) continue;
+        (index[discId] ||= []).push({agentId, savedAt: layout.savedAt, buildId: layout.buildId});
+      }
+    }
+    savedClaims.set(state, index);
+  }
+
+  function equipmentLayout(state, agentId) {
+    const live = state.layouts[agentId];
+    if (state.showcasedAgents.includes(Number(agentId))) {
+      return live && {...live, status: live.at === state.showcaseAt ? 'occupied' : 'last-known'};
+    }
+    const saved = state.savedLayouts[agentId];
+    if (saved && (!live || saved.savedAt > live.at)) return {...saved, status: 'saved-build'};
+    return live && {...live, status: 'last-known'};
   }
 
   function attachScan(disc, row, batch, at) {
@@ -439,10 +537,13 @@ const Equipment = (() => {
     }
   }
 
+  function canBorrow(state, disc, owner = ownership(state, disc.key)) {
+    return !disc.trash && disc.match !== 'pending' && !reservation(state, disc.key) &&
+      (owner.status === 'available' || (state.includeSavedBorrowing === true && owner.status === 'saved-build'));
+  }
+
   function borrowingCandidates(state, slot) {
-    return Object.values(state.discs).filter(disc => disc.slot === slot && !disc.trash &&
-      disc.match !== 'pending' && !reservation(state, disc.key) &&
-      ownership(state, disc.key).status === 'available');
+    return Object.values(state.discs).filter(disc => disc.slot === slot && canBorrow(state, disc));
   }
 
   function loadoutReferences(state, loadout) {
@@ -475,7 +576,7 @@ const Equipment = (() => {
       if (original && target && original.discId === target.discId) {
         if (original.status !== 'occupied' && original.status !== 'reported') {
           equips.push({...target, id: 'check-' + slot, from: plan.agentId,
-            to: plan.agentId, fromStatus: 'last-known', verifyOnly: true});
+            to: plan.agentId, fromStatus: original.status, verifyOnly: true});
         }
         continue;
       }
@@ -493,11 +594,12 @@ const Equipment = (() => {
 
   function createPlan(state, loadout, at) {
     const agentId = loadout.agentId;
-    const layout = state.layouts[agentId];
+    const layout = equipmentLayout(state, agentId);
     const originals = slots.map(slot => {
       const discId = resolve(state, layout?.slots[slot - 1]);
       const owner = ownership(state, discId);
-      if (!discId || owner.status === 'available' || (owner.agentId && owner.agentId !== agentId)) return null;
+      if (!discId || owner.status === 'available' || owner.status === 'ownership-conflict' ||
+          (owner.agentId && owner.agentId !== agentId)) return null;
       return {discId, disc: copy(state.discs[discId]), status: owner.status};
     });
     const targets = slots.map(slot => {
@@ -508,10 +610,12 @@ const Equipment = (() => {
       if (owner.status === 'occupied' && owner.agentId === agentId) {
         originals[slot - 1] = {discId, disc, status: 'occupied'};
       }
-      return {discId, disc, from: owner.agentId || null, fromStatus: owner.status, unknownOrigin: owner.status === 'unknown'};
+      return {discId, disc, from: owner.agentId || null, fromStatus: owner.status,
+        unknownOrigin: owner.status === 'unknown' || owner.status === 'ownership-conflict',
+        candidateAgents: owner.candidates?.map(claim => claim.agentId)};
     });
     const plan = {id: newId(), at, loadoutName: loadout.name, agentId, originals, targets,
-      layoutStatus: !layout ? 'unknown' : layout.at !== state.showcaseAt ? 'last-known' : 'occupied',
+      layoutStatus: layout?.status || 'unknown',
       completed: {}};
     checklistRows(plan);
     state.plans[plan.id] = plan;
@@ -575,7 +679,17 @@ const Equipment = (() => {
     for (const [id, layout] of Object.entries(incoming.layouts)) {
       if (layout.at > (state.layouts[id]?.at || 0)) state.layouts[id] = layout;
     }
-    state.showcaseAt = Math.max(state.showcaseAt, incoming.showcaseAt);
+    if (incoming.showcaseAt > state.showcaseAt) {
+      state.showcaseAt = incoming.showcaseAt;
+      state.showcasedAgents = incoming.showcasedAgents;
+    }
+    if (incoming.savedBuildsAt !== null &&
+        (state.savedBuildsAt === null || incoming.savedBuildsAt > state.savedBuildsAt)) {
+      state.savedBuildsAt = incoming.savedBuildsAt;
+      state.savedLayouts = incoming.savedLayouts;
+    }
+    state.includeSavedBorrowing ??= incoming.includeSavedBorrowing;
+    indexSavedClaims(state);
     Object.assign(state.scannerImports, incoming.scannerImports);
     for (const [id, loadout] of Object.entries(incoming.loadouts)) {
       if (loadout.modifiedAt > (state.loadouts[id]?.modifiedAt || 0)) state.loadouts[id] = loadout;
@@ -595,8 +709,9 @@ const Equipment = (() => {
 
   return {slots, newId, enkaId, textKey, hydrate, resolve, reference, fingerprint, indexByStats,
     seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase,
+    savedBuildTimestamp, latestSavedBuild, observeSavedBuilds, equipmentLayout,
     importScan, matchingChoices, reconcile, saveLoadout, saveMissingLoadouts, preferLoadout,
     buildEntries, enkaBuildId, cachedShowcase, defaultLoadoutName, deduplicateLoadouts,
-    borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
+    canBorrow, borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
 })();
 if (typeof module !== 'undefined') module.exports = Equipment;

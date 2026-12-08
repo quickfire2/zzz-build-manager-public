@@ -6,7 +6,8 @@ The static site looks up public Enka showcases and saves builds, equipment and l
 
 ## Drive Disc workflows
 
-- **Drive Disc Inventory** shows the latest known disc stats, locks, trash marks and equipped agents. A disc that disappears from the public showcase keeps its last known owner. To mark a disc available for borrowing, verify in game that it is unequipped.
+- **Drive Disc Inventory** shows the latest known disc stats, locks, trash marks and equipped agents. **Equipped · Saved build** identifies discs found by UID in an agent’s latest public Enka build outside the showcase. Live observations and manual unequipped verifications take priority. Competing claims with no reliable timestamp order are flagged as ownership conflicts.
+- **Borrowing candidates** defaults to discs verified as unequipped. Enable **Include saved-build discs in borrowing suggestions** to consider inferred assignments and verify them in game before swapping.
 - **Import scanner JSON** accepts individual sets or larger ZZZ-Scanner.Next exports. An exact match can reuse a known UID. Identical candidates can be reviewed manually, and separate rows from one scan keep separate identities.
 - **Saved Loadouts** keeps the original stats and six slot references. Default names use the agent and the build date when available. Identical loadouts are combined, including any notes and preferred status. **Restore in build editor** creates an editable copy for experimenting with variants.
 - **Equipment Conflicts** checks selected agent builds together. Group them by team when planning multiple teams.

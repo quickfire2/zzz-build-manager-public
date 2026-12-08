@@ -19,6 +19,10 @@ function build(agent, discs, own = {}) {
 
 const summarize = () => ({stats: [['HP', 12000]], bonuses: []});
 
+function savedBuild(agent, discs, id, savedAt = null, extra = {}) {
+  return build(agent, discs, {origin: 'enka-saved', build_id: String(id), savedAt, ...extra});
+}
+
 test('only live showcase observations confirm ownership and missing items become last known', () => {
   const state = Equipment.hydrate();
   Equipment.observeShowcase(state, [build(1, [item(123, 14)])], 100);
@@ -266,4 +270,154 @@ test('a reported original slot and donor produce a reverse checklist when they a
     [[borrowed,1,null,false],[original,null,1,undefined]]);
   assert.equal(Equipment.ownership(state,borrowed).status,'unknown');
   assert.equal(Equipment.ownership(state,original).status,'unknown');
+});
+
+test('only the latest listed Enka snapshot for an off-showcase agent supplies saved-build ownership', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(101)])], 100);
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(1, [item(102)], 20),
+    savedBuild(2, [item(201), { ...item(null), slot: 2 }], 19),
+    savedBuild(2, [item(202)], 18),
+    savedBuild(2, [item(203)], 99, null, {enkaArchived: true}),
+    savedBuild(2, [item(204)], 98, null, {enkaShowcase: true}),
+    savedBuild(2, [item(205)], 97, null, {origin: 'editor'}),
+    savedBuild(2, [item(206)], 96, null, {origin: 'snapshot'})
+  ], 150);
+  const owner = Equipment.ownership(state, 'enka:201');
+  assert.equal(owner.status, 'saved-build');
+  assert.equal(owner.agentId, 2);
+  assert.equal(owner.savedAt, null);
+  assert.equal(owner.at, undefined);
+  assert.equal(state.owners['enka:201'], undefined);
+  assert.ok(state.discs['enka:201']);
+  assert.equal(Equipment.ownership(state, 'enka:101').status, 'occupied');
+  for (const id of [102,202,203,204,205,206]) {
+    assert.equal(Equipment.ownership(state, 'enka:' + id).status, 'unknown');
+  }
+  assert.equal(Equipment.equipmentLayout(state, 2).slots[1], null);
+  Equipment.observeShowcase(state, [], 160);
+  assert.equal(Equipment.ownership(state, 'enka:102').status, 'saved-build');
+});
+
+test('uses explicit capture or creation time, independently of lookup time and build names', () => {
+  const newer = Date.parse('2026-11-09T19:57:12Z');
+  const older = Date.parse('2026-10-21T00:00:00Z');
+  const now = newer + 1000;
+  assert.equal(Equipment.savedBuildTimestamp({snapshot_at:'2026-11-09T13:57:12-06:00'},now),newer);
+  assert.equal(Equipment.savedBuildTimestamp({created_at: older / 1000},now),older);
+  assert.equal(Equipment.savedBuildTimestamp({name:'2026-12-07',updated_at: newer,snapshot_at: now+10000},now),null);
+  const state = Equipment.hydrate();
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(2, [item(201)], 10, newer),
+    savedBuild(2, [item(202)], 20, older)
+  ], now);
+  assert.equal(Equipment.ownership(state,'enka:201').savedAt,newer);
+  assert.equal(Equipment.ownership(state,'enka:202').status,'unknown');
+});
+
+test('live observations, past confirmed transfers and manual verification take precedence over older saved claims', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeShowcase(state, [build(1, [item(111)])], 100);
+  Equipment.observeShowcase(state, [build(2, [item(111)])], 200);
+  Equipment.observeSavedBuilds(state, [savedBuild(1, [item(111)], 11, 210)], 220);
+  assert.equal(Equipment.ownership(state,'enka:111').agentId,2);
+  assert.equal(Equipment.ownership(state,'enka:111').status,'occupied');
+  Equipment.observeShowcase(state, [], 230);
+  const inferred = Equipment.ownership(state,'enka:111');
+  assert.equal(inferred.status,'saved-build');
+  assert.equal(inferred.lastAgentId,2);
+  assert.equal(inferred.lastConfirmedAt,200);
+  assert.equal(state.owners['enka:111'].previousAgentId,1);
+
+  for (const [checkedAt, savedAt] of [[240,150],[250,null]]) {
+    Equipment.observeSavedBuilds(state, [savedBuild(1,[item(111)],12,savedAt)], checkedAt);
+    assert.equal(Equipment.ownership(state,'enka:111').status,'last-known');
+    assert.equal(Equipment.ownership(state,'enka:111').agentId,2);
+  }
+  Equipment.verifyUnequipped(state,'enka:111',260,true);
+  Equipment.observeSavedBuilds(state, [savedBuild(1,[item(111)],15,280)], 300);
+  assert.equal(Equipment.ownership(state,'enka:111').status,'available');
+  assert.equal(Equipment.ownership(state,'enka:111').lastAgentId,2);
+});
+
+test('competing saved claims remain a conflict until all candidates can be ordered reliably', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(7,[item(101)],10,100),
+    savedBuild(8,[item(101)],40)
+  ], 300);
+  const conflict = Equipment.ownership(state,'enka:101');
+  assert.equal(conflict.status,'ownership-conflict');
+  assert.deepEqual(conflict.candidates.map(c=>c.agentId),[7,8]);
+  assert.equal(conflict.agentId,undefined);
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(7,[item(101)],10,200),
+    savedBuild(8,[item(101)],40,100)
+  ], 400);
+  assert.equal(Equipment.ownership(state,'enka:101').agentId,7);
+  assert.equal(Equipment.ownership(state,'enka:101').status,'saved-build');
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(7,[item(101)],10,200),
+    savedBuild(8,[item(101)],40,200)
+  ], 500);
+  assert.equal(Equipment.ownership(state,'enka:101').status,'ownership-conflict');
+});
+
+test('a refreshed saved list or newer backup replaces obsolete claims without deleting inventory and local state', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeSavedBuilds(state, [savedBuild(1,[item(101)],99)], 100);
+  Equipment.importScan(state,[item(null)], 'scanned-piece',120);
+  Equipment.reserve(state,'enka:101',1,125);
+  const loadout = Equipment.saveLoadout(state,build(1,[item(101)]),{notes:'Keep this'},summarize,130);
+  const backup = JSON.parse(JSON.stringify(state));
+  const restored = Equipment.hydrate();
+  Equipment.mergeBackup(restored, backup);
+  assert.equal(Equipment.ownership(restored,'enka:101').agentId,1);
+  assert.equal(Equipment.ownership(restored,'enka:101').savedAt,null);
+  Equipment.observeSavedBuilds(restored, [],150);
+  Equipment.mergeBackup(restored, backup);
+  assert.equal(Equipment.ownership(restored,'enka:101').status,'unknown');
+  assert.equal(Equipment.observeSavedBuilds(restored, [savedBuild(1,[item(101)],99)],140),false);
+  assert.deepEqual(restored.discs['enka:101'].scanBatches,['scanned-piece']);
+  assert.equal(Equipment.reservation(restored,'enka:101'),1);
+  assert.equal(restored.loadouts[loadout.id].notes,'Keep this');
+});
+
+test('saved-build discs require opting in to borrowing and conflicts and reservations are excluded', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(1,[item(101)],1),savedBuild(2,[item(202)],2),
+    savedBuild(3,[item(303)],3),savedBuild(4,[item(303)],4)
+  ], 100);
+  Equipment.reserve(state,'enka:202',2,120);
+  assert.deepEqual(Equipment.borrowingCandidates(state,1),[]);
+  state.includeSavedBorrowing = true;
+  assert.deepEqual(Equipment.borrowingCandidates(state,1).map(disc=>disc.key),['enka:101']);
+  const restored = Equipment.hydrate();
+  Equipment.mergeBackup(restored,JSON.parse(JSON.stringify(state)));
+  assert.ok(restored.includeSavedBorrowing);
+});
+
+test('swap checklists label inferred slots and permit correcting a disputed source in game', () => {
+  const state = Equipment.hydrate();
+  Equipment.observeSavedBuilds(state, [
+    savedBuild(1,[item(101),item(102,15,2)],1),savedBuild(2,[item(202,15,2)],2),
+    savedBuild(3,[item(303,15,3)],3),savedBuild(4,[item(303,15,3)],4)
+  ], 100);
+  const loadout = Equipment.saveLoadout(state,build(1,[item(101),item(202,15,2),item(303,15,3)]),
+    {name:'Swap'},summarize,200);
+  const plan = Equipment.createPlan(state,loadout,210);
+  assert.equal(plan.layoutStatus,'saved-build');
+  assert.equal(plan.forward.find(step=>step.id==='check-1').fromStatus,'saved-build');
+  assert.equal(plan.forward.find(step=>step.id==='equip-2').from,2);
+  assert.equal(plan.restore.find(step=>step.forwardId==='equip-2').destinationStatus,'saved-build');
+  const disputed = plan.forward.find(step=>step.id==='equip-3');
+  assert.equal(disputed.fromStatus,'ownership-conflict');
+  assert.equal(disputed.from,null);
+  assert.deepEqual(disputed.candidateAgents,[3,4]);
+  assert.equal(plan.restore.find(step=>step.forwardId==='equip-3').unknownDestination,true);
+  Equipment.recordOrigin(plan,'equip-3','4');
+  assert.equal(plan.restore.find(step=>step.forwardId==='equip-3').to,4);
+  assert.equal(Equipment.ownership(state,'enka:303').status,'ownership-conflict');
 });
