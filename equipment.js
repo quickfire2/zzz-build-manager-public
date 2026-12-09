@@ -20,6 +20,8 @@ const Equipment = (() => {
       reservations: map(data.reservations),
       showcaseAt: Number(data.showcaseAt) || 0,
       layouts: map(data.layouts),
+      hoyolabLayouts: map(data.hoyolabLayouts),
+      hoyolabMatches: map(data.hoyolabMatches),
       showcasedAgents: Array.isArray(data.showcasedAgents) ? data.showcasedAgents.map(Number) : null,
       savedBuildsAt: Number.isFinite(data.savedBuildsAt) ? data.savedBuildsAt : null,
       savedLayouts: map(data.savedLayouts),
@@ -97,10 +99,20 @@ const Equipment = (() => {
   function ownership(state, id) {
     id = resolve(state, id);
     const record = state.owners[id] || {};
+    if (state.hoyolabMatches[id]) return {status: 'unknown'};
     if (record.unequippedAt && record.unequippedAt > (record.at || 0)) {
+      if (hasHoYoLABReview(state, id, record.unequippedAt)) {
+        return {status: 'unknown', lastAgentId: record.agentId};
+      }
       return {status: 'available', lastAgentId: record.agentId, at: record.unequippedAt};
     }
-    if (record.agentId && record.at === state.showcaseAt) return {...record, status: 'occupied'};
+    if (record.agentId && (record.source === 'HoYoLAB' || record.at === state.showcaseAt)) {
+      const layout = confirmedLayout(state, record.agentId);
+      const retained = !layout || layout.at <= record.at ||
+        layout.slots.some(ref => resolve(state, ref) === id);
+      const equipped = record.source === 'HoYoLAB' ? 'hoyolab' : 'occupied';
+      return {...record, status: retained ? equipped : 'last-known'};
+    }
     const claims = (savedClaims.get(state)?.[id] || [])
       .filter(claim => !record.at || !claim.savedAt || claim.savedAt > record.at);
     if (claims.length) {
@@ -142,13 +154,17 @@ const Equipment = (() => {
     return (a.scanBatches || []).some(batch => b.scanBatches?.includes(batch));
   }
 
+  function shareObservation(a, b) {
+    return shareScan(a, b) || (a.hoyolabBatches || []).some(at => b.hoyolabBatches?.includes(at));
+  }
+
   function mergeDisc(state, from, to) {
     from = resolve(state, from);
     to = resolve(state, to);
     const item = state.discs[from];
     const kept = state.discs[to];
-    if (!item || !kept || from === to || item.uid) throw Error('Choose a scanner copy and a different disc.');
-    if (shareScan(item, kept)) throw Error('These discs were separate rows in the same scan.');
+    if (!item || !kept || from === to || item.uid) throw Error('Choose an inventory copy and a different disc.');
+    if (shareObservation(item, kept)) throw Error('These discs were observed separately in the same export.');
     const fromReservation = reservation(state, from);
     const toReservation = reservation(state, to);
     if (fromReservation && toReservation && fromReservation !== toReservation) {
@@ -157,6 +173,9 @@ const Equipment = (() => {
     if (fromReservation && !toReservation) state.reservations[to] = state.reservations[from];
     state.owners[to] = mergeOwnerRecords(state.owners[to], state.owners[from]);
     kept.scanBatches = [...new Set([...(kept.scanBatches || []), ...(item.scanBatches || [])])];
+    if (item.hoyolabBatches?.length) {
+      kept.hoyolabBatches = [...new Set([...(kept.hoyolabBatches || []), ...item.hoyolabBatches])];
+    }
     if ((item.scannedAt || 0) > (kept.scannedAt || 0)) {
       kept.scannedAt = item.scannedAt;
       kept.scanNumber = item.scanNumber;
@@ -170,21 +189,37 @@ const Equipment = (() => {
     return to;
   }
 
+  function hasHoYoLABReview(state, id, at) {
+    return Object.values(state.hoyolabMatches).some(review =>
+      review.at >= at && review.candidates.some(ref => resolve(state, ref) === id));
+  }
+
   function matchingChoices(state, id, index = indexByStats(Object.values(state.discs))) {
     const disc = state.discs[id];
-    if (!disc || disc.uid || disc.source !== 'Scanner') return [];
+    const review = state.hoyolabMatches[id];
+    if (!disc || disc.uid || (!review && disc.source !== 'Scanner')) return [];
+    const candidates = review && new Set(review.candidates.map(ref => resolve(state, ref)));
     return (index.get(fingerprint(disc)) || []).filter(candidate =>
-      candidate.key !== id && candidate.source !== 'Build editor' && !shareScan(disc, candidate));
+      candidate.key !== id && candidate.source !== 'Build editor' && !state.hoyolabMatches[candidate.key] &&
+      (!candidates || candidates.has(candidate.key)) && !shareObservation(disc, candidate));
   }
 
   function reconcile(state, id, target) {
     if (target && !matchingChoices(state, id).some(candidate => candidate.key === target)) {
       throw Error('This match is no longer available.');
     }
-    if (target) return mergeDisc(state, id, target);
-    if (!state.discs[id] || state.discs[id].uid) throw Error('This scanner disc is no longer available.');
-    state.discs[id].match = 'separate';
-    return id;
+    const review = state.hoyolabMatches[id];
+    if (!state.discs[id] || state.discs[id].uid) throw Error('This inventory copy is no longer available.');
+    const key = target ? mergeDisc(state, id, target) : id;
+    if (!target) state.discs[key].match = 'separate';
+    if (review) {
+      delete state.hoyolabMatches[id];
+      const layout = confirmedLayout(state, review.agentId);
+      if (layout?.at === review.at && resolve(state, layout.slots[review.slot - 1]) === key) {
+        recordEquipped(state, key, review.agentId, review.at, 'HoYoLAB');
+      }
+    }
+    return key;
   }
 
   function autoMatchShowcase(state, observed) {
@@ -193,7 +228,8 @@ const Equipment = (() => {
       if (group.length !== 2) continue;
       const confirmed = group.find(disc => disc.uid && observed.has(disc.key));
       const scanned = group.find(disc => disc.source === 'Scanner' && !disc.uid && disc.match !== 'separate');
-      if (!confirmed || !scanned || shareScan(confirmed, scanned)) continue;
+      if (!confirmed || !scanned || shareObservation(confirmed, scanned) ||
+          state.hoyolabMatches[confirmed.key]) continue;
       const a = reservation(state, scanned.key);
       const b = reservation(state, confirmed.key);
       if (a && b && a !== b) continue;
@@ -201,9 +237,138 @@ const Equipment = (() => {
     }
   }
 
+  function confirmedLayout(state, agentId) {
+    const enka = state.layouts[agentId];
+    const hoyolab = state.hoyolabLayouts[agentId];
+    if (hoyolab && (!enka || hoyolab.at >= enka.at)) return {...hoyolab, status: 'hoyolab'};
+    if (enka) return {...enka, status: enka.at === state.showcaseAt ? 'occupied' : 'last-known'};
+  }
+
+  function recordEquipped(state, id, agentId, at, source) {
+    const record = state.owners[id] || {};
+    if ((record.at || 0) >= at || (record.unequippedAt || 0) >= at) return null;
+    const from = record.agentId && record.agentId !== agentId ? record.agentId : null;
+    state.owners[id] = {...record, agentId, at, source,
+      previousAgentId: from || record.previousAgentId, transferredAt: from ? at : record.transferredAt};
+    return from && {id, from, to: agentId, slot: state.discs[id].slot};
+  }
+
+  function equippedRows(builds) {
+    return builds.filter(build => build.equipmentVisible).flatMap(build =>
+      build.discs.map(disc => ({agentId: Number(build.agent_id), disc})));
+  }
+
+  function matchPlacements(state, rows, builds, at, accept) {
+    const index = indexByStats(Object.values(state.discs).filter(disc => disc.source !== 'Build editor'));
+    const contenders = new Map();
+    const selected = new Set(rows.map(row => row.id).filter(Boolean));
+    // Anchor unchanged slots first. A fingerprint alone cannot distinguish identical copies.
+    for (const row of rows) {
+      if (row.id) continue;
+      const ref = confirmedLayout(state, row.agentId)?.slots[row.disc.slot - 1];
+      const id = resolve(state, ref);
+      const item = state.discs[id];
+      const owner = state.owners[id];
+      if (!item || !accept(row, item) || selected.has(id) ||
+          (owner?.agentId && owner.agentId !== row.agentId) ||
+          owner?.unequippedAt > (owner.at || 0) ||
+          fingerprint(item) !== fingerprint(row.disc)) continue;
+      const matches = contenders.get(id) || [];
+      matches.push(row);
+      contenders.set(id, matches);
+    }
+    for (const [id, matches] of contenders) {
+      if (matches.length !== 1) continue;
+      matches[0].id = id;
+      selected.add(id);
+    }
+    const observed = new Map(builds.filter(build => build.equipmentVisible).map(build => [Number(build.agent_id), build]));
+    const groups = new Map();
+    for (const row of rows) {
+      if (row.id) continue;
+      const key = fingerprint(row.disc);
+      const group = groups.get(key) || [];
+      group.push(row);
+      groups.set(key, group);
+    }
+    for (const [key, group] of groups) {
+      for (const row of group) {
+        row.candidates = (index.get(key) || []).filter(disc =>
+          !selected.has(disc.key) && !disc.hoyolabBatches?.includes(at) && accept(row, disc));
+      }
+      if (!key || group.length !== 1 || group[0].candidates.length !== 1) continue;
+      const [row] = group;
+      const [candidate] = row.candidates;
+      const owner = state.owners[candidate.key];
+      const previous = observed.get(owner?.agentId);
+      if (!previous || at <= owner.at || owner.unequippedAt > owner.at ||
+          (confirmedLayout(state, owner.agentId)?.at || 0) >= at || state.hoyolabMatches[candidate.key]) continue;
+      const oldSlot = previous.discs.find(disc => disc.slot === row.disc.slot);
+      // A transfer needs an observation of the previous owner's vacated slot in this export.
+      if (fingerprint(oldSlot) !== key) row.id = candidate.key;
+    }
+    return rows;
+  }
+
+  function observeHoYoLAB(state, builds, at) {
+    const result = {matched: 0, added: 0, ambiguous: [], transfers: []};
+    const rows = equippedRows(builds);
+    for (const row of rows) row.id = reference(state, row.disc);
+    matchPlacements(state, rows, builds, at, () => true);
+    const layouts = new Map(builds.filter(build => build.equipmentVisible).map(build => [
+      Number(build.agent_id), {at, slots: slots.map(() => null), weapon: copy(build.weapon)}
+    ]));
+    for (const {disc, agentId, id: match, candidates = []} of rows) {
+      const id = match || 'hoyolab:' + at + ':' + agentId + ':' + disc.slot;
+      const prior = state.discs[id];
+      const layout = confirmedLayout(state, agentId);
+      const older = at < (layout?.at || 0);
+      disc.inventoryRef = id;
+      layouts.get(agentId).slots[disc.slot - 1] = id;
+      if (!prior) addDisc(state, id, disc, 'HoYoLAB', at);
+      const item = state.discs[id];
+      item.hoyolabBatches ||= [];
+      if (!item.hoyolabBatches.includes(at)) item.hoyolabBatches.push(at);
+      const review = state.hoyolabMatches[id];
+      if (review || (!match && candidates.length)) {
+        if (!review || at > review.at) {
+          state.hoyolabMatches[id] = {agentId, at, slot: disc.slot,
+            candidates: review?.candidates || candidates.map(candidate => candidate.key)};
+        }
+        result.ambiguous.push({id, agentId, slot: disc.slot, candidates: state.hoyolabMatches[id].candidates});
+        continue;
+      }
+      if (match) result.matched++;
+      if (!prior) result.added++;
+      if (older) continue;
+      const transfer = recordEquipped(state, id, agentId, at, 'HoYoLAB');
+      if (transfer) result.transfers.push(transfer);
+    }
+    for (const [agentId, layout] of layouts) {
+      if (at > (state.hoyolabLayouts[agentId]?.at || 0)) state.hoyolabLayouts[agentId] = layout;
+    }
+    return result;
+  }
+
   function observeShowcase(state, builds, at) {
     if (at <= state.showcaseAt) return;
     const observed = new Map();
+    const enkaRows = equippedRows(builds);
+    const counts = new Map();
+    for (const {disc} of enkaRows) {
+      const id = enkaId(disc.uid);
+      if (id) counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    // A new Enka UID can identify a HoYoLAB record through the same placement evidence.
+    const anonymousRows = enkaRows.filter(({disc}) => {
+      const id = enkaId(disc.uid);
+      return !id || (counts.get(id) === 1 && !state.discs[id]);
+    });
+    const hoyolabMatches = new Map(matchPlacements(state, anonymousRows, builds, at, (_row, candidate) =>
+      !candidate.uid && candidate.hoyolabBatches?.length && !state.hoyolabMatches[candidate.key] &&
+      at > (state.owners[candidate.key]?.at || 0) &&
+      at > (state.owners[candidate.key]?.unequippedAt || 0)
+    ).filter(row => row.id).map(row => [row.disc, row.id]));
     for (const build of builds) {
       if (!build.equipmentVisible) continue;
       const agentId = Number(build.agent_id);
@@ -213,13 +378,13 @@ const Equipment = (() => {
         const previousId = resolve(state, previous?.slots[disc.slot - 1]);
         const sameAnonymous = previousId && !state.discs[previousId]?.uid &&
           fingerprint(state.discs[previousId]) === fingerprint(disc);
-        const id = enkaId(disc.uid) || (sameAnonymous ? previousId : localId());
+        const id = enkaId(disc.uid) || hoyolabMatches.get(disc) || (sameAnonymous ? previousId : localId());
         disc.inventoryRef = id;
         layout[disc.slot - 1] = id;
         if (!observed.has(id)) observed.set(id, []);
         observed.get(id).push({disc, agentId});
       }
-      state.layouts[agentId] = {at, slots: layout};
+      state.layouts[agentId] = {at, slots: layout, weapon: copy(build.weapon)};
     }
     state.showcaseAt = at;
     state.showcasedAgents = builds.map(build => Number(build.agent_id));
@@ -229,14 +394,14 @@ const Equipment = (() => {
       if (entries.length !== 1) continue;
       const [{disc, agentId}] = entries;
       const prior = state.discs[id];
-      addDisc(state, id, {...prior, ...disc, locked: disc.locked ?? prior?.locked,
-        trash: disc.trash ?? prior?.trash}, 'Enka showcase', at);
-      const record = state.owners[id] || {};
-      if (record.at && record.at >= at) continue;
-      const transferred = record.agentId && record.agentId !== agentId;
-      state.owners[id] = {...record, agentId, at,
-        previousAgentId: transferred ? record.agentId : record.previousAgentId,
-        transferredAt: transferred ? at : record.transferredAt};
+      const matched = hoyolabMatches.get(disc);
+      const flags = prior || state.discs[matched];
+      if (!prior || (prior.updatedAt || 0) <= at) {
+        addDisc(state, id, {...prior, ...disc, locked: disc.locked ?? flags?.locked,
+          trash: disc.trash ?? flags?.trash}, 'Enka showcase', at);
+      }
+      if (matched && matched !== id) mergeDisc(state, matched, id);
+      recordEquipped(state, id, agentId, at, 'Enka');
       uniqueObservations.add(id);
     }
     autoMatchShowcase(state, uniqueObservations);
@@ -306,7 +471,13 @@ const Equipment = (() => {
   }
 
   function equipmentLayout(state, agentId) {
-    const live = state.layouts[agentId];
+    const live = confirmedLayout(state, agentId);
+    if (live?.status === 'hoyolab') {
+      return {...live, slots: live.slots.map(ref => {
+        const owner = ownership(state, ref);
+        return owner.agentId === Number(agentId) ? ref : null;
+      })};
+    }
     if (state.showcasedAgents.includes(Number(agentId))) {
       return live && {...live, status: live.at === state.showcaseAt ? 'occupied' : 'last-known'};
     }
@@ -333,7 +504,8 @@ const Equipment = (() => {
     const result = {matched: 0, added: 0, ambiguous: 0};
     for (const [key, group] of grouped) {
       const candidates = existing.get(key) || [];
-      if (group.length === 1 && candidates.length === 1 && candidates[0].match !== 'pending') {
+      if (group.length === 1 && candidates.length === 1 && candidates[0].match !== 'pending' &&
+          (!candidates[0].hoyolabBatches?.length || candidates[0].uid)) {
         attachScan(candidates[0], group[0], batch, at);
         result.matched++;
         continue;
@@ -427,6 +599,8 @@ const Equipment = (() => {
     };
     for (const build of builds) {
       const current = build.origin === 'showcase' && !!build.live;
+      const observation = build.origin === 'hoyolab' ||
+        (build.origin === 'showcase' && build.equipmentVisible !== false) ? build : null;
       const fromEnka = build.origin === 'showcase' || build.origin === 'enka-saved' ||
         (build.origin !== 'editor' && build.source === 'Enka public data');
       const key = fromEnka ? buildSnapshotKey(state, build) : null;
@@ -434,15 +608,26 @@ const Equipment = (() => {
       if (entry) {
         entry.ids.add(String(build.build_id));
         entry.live ||= current;
+        if (observation?.observedAt > (entry.observation?.observedAt || 0)) entry.observation = observation;
         if (rank(build) > rank(entry.build) ||
             (rank(build) === rank(entry.build) && enkaBuildId(build) > enkaBuildId(entry.build))) entry.build = build;
         continue;
       }
-      const listed = {build, live: current, ids: new Set([String(build.build_id)])};
+      const listed = {build, live: current, observation, ids: new Set([String(build.build_id)])};
       entries.push(listed);
       if (key) byBuild.set(key, listed);
     }
     return entries;
+  }
+
+  function latestConfirmedEntry(entries) {
+    // Preserve Enka's existing build selection for agents without a HoYoLAB observation.
+    if (!entries.some(entry => entry.observation?.origin === 'hoyolab')) return null;
+    return entries.reduce((latest, entry) => {
+      const at = Number(entry.observation?.observedAt) || 0;
+      const previous = Number(latest?.observation?.observedAt) || 0;
+      return at > previous || (at && at === previous && entry.observation.origin === 'hoyolab') ? entry : latest;
+    }, null);
   }
 
   function snapshotDate(value) {
@@ -539,6 +724,7 @@ const Equipment = (() => {
 
   function canBorrow(state, disc, owner = ownership(state, disc.key)) {
     return !disc.trash && disc.match !== 'pending' && !reservation(state, disc.key) &&
+      !hasHoYoLABReview(state, disc.key, owner.at || owner.savedAt || 0) &&
       (owner.status === 'available' || (state.includeSavedBorrowing === true && owner.status === 'saved-build'));
   }
 
@@ -574,7 +760,7 @@ const Equipment = (() => {
       const original = plan.originals[slot - 1];
       const target = plan.targets[slot - 1];
       if (original && target && original.discId === target.discId) {
-        if (original.status !== 'occupied' && original.status !== 'reported') {
+        if (!['occupied', 'hoyolab', 'reported'].includes(original.status)) {
           equips.push({...target, id: 'check-' + slot, from: plan.agentId,
             to: plan.agentId, fromStatus: original.status, verifyOnly: true});
         }
@@ -607,8 +793,8 @@ const Equipment = (() => {
       if (!discId) return null;
       const owner = ownership(state, discId);
       const disc = copy(state.discs[discId] || loadout.build.discs.find(d => d.slot === slot));
-      if (owner.status === 'occupied' && owner.agentId === agentId) {
-        originals[slot - 1] = {discId, disc, status: 'occupied'};
+      if (['occupied', 'hoyolab'].includes(owner.status) && owner.agentId === agentId) {
+        originals[slot - 1] = {discId, disc, status: owner.status};
       }
       return {discId, disc, from: owner.agentId || null, fromStatus: owner.status,
         unknownOrigin: owner.status === 'unknown' || owner.status === 'ownership-conflict',
@@ -654,10 +840,13 @@ const Equipment = (() => {
       }
       const newer = (disc.updatedAt || 0) > (existing.updatedAt || 0);
       const updateStats = newer && (existing.source !== 'Enka showcase' || disc.source === 'Enka showcase');
+      const scanBatches = [...new Set([...(existing.scanBatches || []), ...(disc.scanBatches || [])])];
+      const hoyolabBatches = [...new Set([...(existing.hoyolabBatches || []), ...(disc.hoyolabBatches || [])])];
       if (updateStats && existing.key === id) Object.assign(existing, disc, {
-        scanBatches: [...new Set([...(existing.scanBatches || []), ...(disc.scanBatches || [])])]
+        locked: disc.locked ?? existing.locked, trash: disc.trash ?? existing.trash
       });
-      else existing.scanBatches = [...new Set([...(existing.scanBatches || []), ...(disc.scanBatches || [])])];
+      existing.scanBatches = scanBatches;
+      if (hoyolabBatches.length) existing.hoyolabBatches = hoyolabBatches;
     }
     for (const [id, target] of Object.entries(incoming.aliases)) {
       const to = resolve(state, resolve(incoming, target));
@@ -678,6 +867,16 @@ const Equipment = (() => {
     }
     for (const [id, layout] of Object.entries(incoming.layouts)) {
       if (layout.at > (state.layouts[id]?.at || 0)) state.layouts[id] = layout;
+    }
+    for (const [id, layout] of Object.entries(incoming.hoyolabLayouts)) {
+      if (layout.at > (state.hoyolabLayouts[id]?.at || 0)) state.hoyolabLayouts[id] = layout;
+    }
+    for (const [id, review] of Object.entries(incoming.hoyolabMatches)) {
+      if (resolve(state, id) !== id || !state.discs[id] || state.discs[id].match === 'separate') continue;
+      if (review.at > (state.hoyolabMatches[id]?.at || 0)) state.hoyolabMatches[id] = review;
+    }
+    for (const id of Object.keys(state.hoyolabMatches)) {
+      if (resolve(state, id) !== id || state.discs[id]?.match === 'separate') delete state.hoyolabMatches[id];
     }
     if (incoming.showcaseAt > state.showcaseAt) {
       state.showcaseAt = incoming.showcaseAt;
@@ -708,10 +907,10 @@ const Equipment = (() => {
   }
 
   return {slots, newId, enkaId, textKey, hydrate, resolve, reference, fingerprint, indexByStats,
-    seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase,
+    seedSnapshots, ownership, verifyUnequipped, reservation, reserve, observeShowcase, observeHoYoLAB,
     savedBuildTimestamp, latestSavedBuild, observeSavedBuilds, equipmentLayout,
     importScan, matchingChoices, reconcile, saveLoadout, saveMissingLoadouts, preferLoadout,
-    buildEntries, enkaBuildId, cachedShowcase, defaultLoadoutName, deduplicateLoadouts,
+    buildEntries, buildSnapshotKey, latestConfirmedEntry, enkaBuildId, cachedShowcase, defaultLoadoutName, deduplicateLoadouts,
     canBorrow, borrowingCandidates, loadoutReferences, findConflicts, createPlan, recordOrigin, recordOriginalDisc, mergeBackup};
 })();
 if (typeof module !== 'undefined') module.exports = Equipment;

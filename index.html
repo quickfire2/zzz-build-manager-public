@@ -16,7 +16,7 @@
     <form id="uidForm" class="uid-form"><label for="uidInput">Zenless Zone Zero UID</label><div class="uid-row"><input id="uidInput" inputmode="numeric" autocomplete="off" pattern="[0-9]{8,12}" maxlength="12" placeholder="Enter your UID" required><button type="submit" id="uidLoadBtn" class="btn">Find my agents</button></div></form>
     <div id="welcomeMsg" class="message" role="status" hidden></div>
     <div id="recentAccounts" class="recent-accounts" hidden><h3>Continue a saved account</h3><div id="recentAccountList"></div></div>
-    <div class="welcome-split"><span>Or start without fetching</span><div class="flex"><button type="button" id="emptyUidBtn" class="btn alt">Start empty</button><button type="button" id="landingImportBtn" class="btn alt">Import JSON</button></div></div>
+    <div class="welcome-split"><span>Or start without fetching</span><div class="flex"><button type="button" id="emptyUidBtn" class="btn alt">Start empty</button><button type="button" id="landingImportBtn" class="btn alt">Import JSON</button><button type="button" id="landingHoYoLABBtn" class="btn alt">Import HoYoLAB</button></div></div>
     <p class="muted" style="font-size:12px">Imported JSON and edits are saved in this browser and normally reopen after refresh. Clearing site data removes the saved copies; export JSON backups for safety.</p><p class="muted" style="font-size:12px">Only public Showcase and saved builds can be fetched. Edits stay on this device unless exported. An API proxy may be required on GitHub Pages depending on Enka's cross-origin settings.</p>
   </div>
 </section>
@@ -37,9 +37,11 @@
 <div class="account-actions flex">
   <button type="button" id="exportBtn" class="btn alt small">Export JSON backup</button>
   <button type="button" id="importBtn" class="btn alt small">Import JSON</button>
+  <button type="button" id="importHoYoLABBtn" class="btn alt small">Import HoYoLAB</button>
   <span id="saveStatus" class="hint" role="status">Edits saved locally in your browser</span>
 </div>
 <input id="importFile" type="file" accept="application/json,.json" hidden>
+<input id="hoyolabFile" type="file" accept="application/json,.json" hidden>
 <p id="message" class="message" role="status" hidden></p>
 <section id="buildWorkspace" aria-label="Agent builds">
   <label class="build-history-toggle"><input id="showBuildHistory" type="checkbox"> Show build history</label>
@@ -60,10 +62,19 @@
   <div id="content"></div>
 </section>
 <section id="equipmentWorkspace" hidden></section>
+<dialog id="hoyolabPreview" class="loadout-dialog import-preview" aria-labelledby="hoyolabPreviewTitle">
+  <h2 id="hoyolabPreviewTitle">Import HoYoLAB</h2>
+  <div id="hoyolabPreviewDetails"></div>
+  <div class="actions">
+    <button type="button" id="confirmHoYoLABBtn" class="btn">Confirm import</button>
+    <form method="dialog"><button class="btn alt" autofocus>Cancel</button></form>
+  </div>
+</dialog>
 <footer>Game data comes from the public Enka showcase, saved snapshots and imports. Estimated character stats exclude conditional combat buffs. Local edits and equipment are stored in this browser per UID. Export a JSON backup to transfer them between devices. Reference data from <a href="https://github.com/EnkaNetwork/API-docs" target="_blank" rel="noopener">EnkaNetwork/API-docs</a>.</footer>
 </main></div>
 <script src="./equipment.js"></script>
 <script src="./scanner.js"></script>
+<script src="./hoyolab.js"></script>
 <script>
 const DATA={"metadata":{"app":"ZZZ Build Manager","source":"Public Enka UID lookup","notes":["Visitors start without any embedded character data.","UID does not authenticate account ownership.","Enka public Showcase data is limited to the published agents.","Browser edits are local to each UID, not stored on GitHub Pages."]},"builds":[],"lookup":{"agents":{"1011":"Anby","1021":"Nekomata","1031":"Nicole","1041":"Soldier 11","1051":"Yidhari","1061":"Corin","1071":"Caesar","1081":"Billy","1091":"Miyabi","1101":"Koleda","1111":"Anton","1121":"Ben","1131":"Soukaku","1141":"Lycaon","1151":"Lucy","1171":"Burnice","1181":"Grace","1191":"Ellen","1201":"Harumasa","1211":"Rina","1241":"Zhu Yuan","1271":"Seth","1281":"Piper","1311":"Astra Yao","1321":"Evelyn","1331":"Vivian","1341":"Zhao","1351":"Pulchra","1371":"Yixuan","1391":"Ju Fufu","1401":"Alice","1411":"Yuzuha","1421":"Pan Yinhu","1431":"Ye Shunguang","1441":"Manato","1451":"Lucia","1481":"Dialyn","1491":"Sunna","1501":"Aria","1511":"Nangong Yu","1551":"Pyrois","1561":"Velina","1571":"Norma","1581":"Remielle","1611":"Claret"},"discs":{"31000":"Woodpecker Electro","31100":"Puffer Electro","31200":"Shockstar Disco","31300":"Freedom Blues","31400":"Hormone Punk","31500":"Soul Rock","31600":"Swing Jazz","31800":"Chaos Jazz","31900":"Proto Punk","32200":"Inferno Metal","32300":"Chaotic Metal","32400":"Thunder Metal","32500":"Polar Metal","32600":"Fanged Metal","32700":"Branch & Blade Song","32800":"Astral Voice","32900":"Shadow Harmony","33000":"Phaethon’s Melody","33100":"Yunkui Tales","33200":"King of the Summit","33300":"Dawn’s Bloom","33400":"Moonlight Lullaby","33500":"White Water Ballad","33600":"Shining Aria","33700":"Bunny in Wonderland","33800":"Notes From the Chained","33900":"Wuthering Salon","34000":"The Sky Ablaze","34100":"Feathered Fate","34200":"Thorned Rose"},"weapons":{"12001":"[Lunar] Pleniluna","12002":"[Lunar] Decrescent","13001":"Starlight Engine","13002":"Slice of Time","13003":"Rainforest Gourmet","13005":"Steam Oven","13006":"Six Shooter","13007":"Original Transmorpher","13008":"Weeping Gemini","13012":"W-Engine #13012","13015":"Marcato Desire","13016":"W-Engine #13016","13019":"W-Engine #13019","13101":"Demara Battery Mark II","13103":"The Vault","13111":"Drill Rig - Red Axis","13113":"Bashful Demon","13115":"Kaboom the Cannon","13128":"Roaring Ride","14109":"Hailstorm Shrine","14118":"Fusion Compiler","14121":"Weeping Cradle","14131":"Elegant Vanity","14132":"Heartstring Nocturne","14139":"Roaring Fur-nace","14143":"Cloudcleave Radiance","14145":"Dreamlit Hearth","14151":"Neon Fantasies","14155":"W-Engine #14155","14158":"Ode of Resurrected Wings","14161":"Crimson Thirst"},"properties":{"11101":{"name":"Base HP","unit":"flat"},"11102":{"name":"HP%","unit":"pct"},"11103":{"name":"HP","unit":"flat"},"12101":{"name":"Base ATK","unit":"flat"},"12102":{"name":"ATK%","unit":"pct"},"12103":{"name":"ATK","unit":"flat"},"12201":{"name":"Base Impact","unit":"flat"},"12202":{"name":"Impact%","unit":"pct"},"13101":{"name":"Base DEF","unit":"flat"},"13102":{"name":"DEF%","unit":"pct"},"13103":{"name":"DEF","unit":"flat"},"20101":{"name":"Base CRIT Rate","unit":"pct"},"20103":{"name":"CRIT Rate","unit":"pct"},"21101":{"name":"Base CRIT DMG","unit":"pct"},"21103":{"name":"CRIT DMG","unit":"pct"},"23101":{"name":"Base PEN Ratio","unit":"pct"},"23103":{"name":"PEN Ratio","unit":"pct"},"23201":{"name":"Base PEN","unit":"flat"},"23203":{"name":"PEN","unit":"flat"},"30501":{"name":"Base Energy Regen","unit":"flat"},"30502":{"name":"Energy Regen%","unit":"pct"},"30503":{"name":"Energy Regen","unit":"flat"},"31201":{"name":"Base Anomaly Proficiency","unit":"flat"},"31203":{"name":"Anomaly Proficiency","unit":"flat"},"31401":{"name":"Base Anomaly Mastery","unit":"flat"},"31402":{"name":"Anomaly Mastery%","unit":"pct"},"31403":{"name":"Anomaly Mastery","unit":"flat"},"31503":{"name":"Physical DMG Bonus","unit":"pct"},"31603":{"name":"Fire DMG Bonus","unit":"pct"},"31703":{"name":"Ice DMG Bonus","unit":"pct"},"31803":{"name":"Electric DMG Bonus","unit":"pct"},"31903":{"name":"Ether DMG Bonus","unit":"pct"},"32303":{"name":"Wind DMG Bonus","unit":"pct"}}}};
 const $ = id => document.getElementById(id);
@@ -137,6 +148,10 @@ function editedBuild(build) {
  build.source='Manual edit in ZZZ Build Library';
  delete build.syncKey;
  delete build.enkaArchived;
+ delete build.observedAt;
+ delete build.hoyolabObservations;
+ delete build.observedStats;
+ if(build.weapon)delete build.weapon.stats;
 }
 function detachDisc(disc) {
  disc.uid=null;
@@ -161,6 +176,8 @@ function store(){
 }
 function notify(msg){$('message').textContent=msg;$('message').hidden=false;}
 function latestBuild(options){
+ const confirmed=Equipment.latestConfirmedEntry(options);
+ if(confirmed)return confirmed;
  const live=options.find(entry=>entry.live);
  if(live)return live;
  const listed=options.filter(({build:b})=>b.origin==='enka-saved'&&!b.enkaArchived);
@@ -208,7 +225,7 @@ function calculate(b){if(!refs)return null;const a=refs.avatars?.[b.agent_id];if
  const stats=[['HP',Math.floor(cb(11101)*(1+v(11102)/10000)+v(11103))],['ATK',Math.floor((cb(12101)+(engP===12101?engMain:0))*(1+v(12102)/10000)+v(12103))],['DEF',Math.floor((cb(13101)+(engP===13101?engMain:0))*(1+v(13102)/10000)+v(13103))],['Impact',cb(12201)*(1+v(12202)/10000)],['CRIT Rate',(cb(20101)+v(20103))/100],['CRIT DMG',(cb(21101)+v(21103))/100],['Anomaly Proficiency',cb(31201)+v(31203)],['Anomaly Mastery',cb(31401)*(1+v(31402)/10000)],['PEN Ratio',(cb(23101)+v(23103))/100],['PEN',cb(23201)+v(23203)],['Energy Regen',cb(30501)*(1+v(30502)/10000)]];
  return {character:char,gear,engMain,engSec,engP,secP,stats};
 }
-function statFormat(n,v){return /CRIT|Ratio/.test(n)?Number(v).toFixed(1)+'%':Number(v).toLocaleString('en-US',{maximumFractionDigits:1});}
+function statFormat(n,v){return /CRIT|Ratio|DMG Bonus/.test(n)?Number(v).toFixed(1)+'%':Number(v).toLocaleString('en-US',{maximumFractionDigits:1});}
 function selectOptions(options,value){return options.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(t)}</option>`).join('')}
 const numberInput=(field,value,min,max)=>`<input type="number" data-field="${field}" min="${min}" max="${max}" step="1" value="${esc(value)}" />`;
 function render(){
@@ -216,17 +233,17 @@ function render(){
  $('showBuildHistory').checked=showBuildHistory;
  $('buildSelect').hidden=options.length<2;
  renderBuildLoadoutActions(b);
- if(!b){$('agentName').textContent='No agents loaded yet';$('metaLine').textContent='Import a build or create one';$('buildSelect').innerHTML='';$('editor').hidden=true;$('content').innerHTML='<div class="empty">No builds here yet. Use <strong>Add agent manually</strong> or <strong>Import JSON</strong> to get started.</div>';return;}
+ if(!b){$('agentName').textContent='No agents loaded yet';$('metaLine').textContent='Import a build or create one';$('buildSelect').innerHTML='';$('editor').hidden=true;$('content').innerHTML='<div class="empty">Import HoYoLAB or JSON, or add an agent manually.</div>';return;}
  refreshDerived(b);$('agentName').textContent=b.agent;
  $('metaLine').textContent=`Agent ID ${b.agent_id} · ${buildEntryTitle(entry)} · ${editing?'Editing':'Viewing'}`;
  $('buildSelect').innerHTML=options.map(option=>{
   const x=option.build;
   return `<option value="${esc(x.build_id)}" ${x===b?'selected':''}>${esc(buildEntryTitle(option))} · M${esc(x.mindscape)} · #${esc(x.build_id)}</option>`;
  }).join('');
- $('editToggle').textContent=editing?'Done editing':'Edit this build';$('editToggle').setAttribute('aria-pressed',String(editing));
+ $('editToggle').textContent=editing?'Done editing':b.origin==='hoyolab'?'Edit a copy':'Edit this build';$('editToggle').setAttribute('aria-pressed',String(editing));
  $('editor').hidden=!editing;
  if(editing)renderEditor(b);
- renderView(b,entry.live);
+ renderView(b,entry);
 }
 function buildEntryTitle({build,live}){
  const title=build.snapshot||'Saved build';
@@ -252,16 +269,26 @@ function renderEditor(b){
  }
  $('editor').innerHTML=top;
 }
-function renderView(b,live){
- const c=calculate(b),w=b.weapon;
- let out=`<div class="grid" style="margin-top:15px"><div class="tile"><span>Agent level</span><strong>${esc(b.agent_level)}</strong></div><div class="tile"><span>Mindscape</span><strong>M${esc(b.mindscape)}</strong></div><div class="tile"><span>Core enhancement</span><strong>${'ABCDEF'[b.core_enhancement-1]||'—'}</strong></div><div class="tile"><span>Drive Discs</span><strong>${b.discs.length}/6</strong></div><div class="tile"><span>W-Engine</span><strong>${w?'Lv '+esc(w.level)+' · S'+esc(w.refinement):'None'}</strong></div></div>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Equipped W-Engine</h3>${w?`<strong style="font-size:18px">${esc(serverName('weapon',w.id,w.name))}</strong><p class="muted">ID ${esc(w.id)} · ${esc(w.rarity)} · Level ${esc(w.level)} · Ascension ${esc(w.break_level)} · Refinement S${esc(w.refinement)}</p>${c&&c.engP?`<div class="flex"><span class="badge">${esc(label(c.engP))} ${fmt(c.engP,c.engMain)} (approx.)</span><span class="badge">${esc(label(c.secP))} ${fmt(c.secP,c.engSec)} (approx.)</span></div>`:''}`:'No W-Engine saved'}</section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Skills</h3><div class="grid">${skillOrder.map(k=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(b.skills[k]??1)}</strong></div>`).join('')}</div><p class="muted">Skill levels are raw Enka values. Mindscape bonuses may affect displayed in-game levels.</p></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Calculated character stats</h3>${c?`<div class="grid">${c.stats.map(([k,v])=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(statFormat(k,v))}</strong></div>`).join('')}</div><p class="muted">Estimated unbuffed totals from character base stats, W-Engine, disc stats and static 2-piece bonuses. Dynamic passives and combat buffs are excluded. These values update as you edit.</p>`:`<div class="note">Full character totals require Enka's reference definitions. Once the reference files load, this section recalculates automatically. Disc contributions below always update offline.</div>`}</section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Equipped sets</h3><div class="flex">${Object.entries(b.set_ids).map(([id,n])=>`<span class="badge">${n}× ${esc(serverName('set',id,DATA.lookup.discs[id]||id))}</span>`).join('')||'None'}</div></section>`;
+function renderView(b,entry){
+ const imported=b.origin==='hoyolab',c=calculate(b),w=b.weapon;
+ const observedAt=entry.observation?.observedAt||b.observedAt||b.savedAt;
+ const observedDate=new Date(observedAt);
+ const observedTime=observedAt&&Number.isFinite(observedDate.getTime())?observedDate.toISOString():'';
+ let out=`<div class="grid" style="margin-top:15px"><div class="tile"><span>Agent level</span><strong>${esc(b.agent_level)}</strong></div><div class="tile"><span>Mindscape</span><strong>M${esc(b.mindscape)}</strong></div><div class="tile"><span>Core enhancement</span><strong>${'ABCDEF'[b.core_enhancement-1]||'—'}</strong></div><div class="tile"><span>Drive Discs</span><strong>${imported&&!b.equipmentVisible?'—':b.discs.length+'/6'}</strong></div><div class="tile"><span>W-Engine</span><strong>${w?'Lv '+esc(w.level)+' · S'+esc(w.refinement):'None recorded'}</strong></div></div>`;
+ const engineStats=w?.stats?.length?w.stats.map(s=>`<span class="badge">${esc(s.stat)} ${esc(s.display)}</span>`).join(''):
+  !imported&&c?.engP?`<span class="badge">${esc(label(c.engP))} ${fmt(c.engP,c.engMain)} (approx.)</span><span class="badge">${esc(label(c.secP))} ${fmt(c.secP,c.engSec)} (approx.)</span>`:'';
+ out+=`<section class="panel"><h3 class="sectionTitle">Equipped W-Engine</h3>${w?`<strong style="font-size:18px">${esc(serverName('weapon',w.id,w.name))}</strong><p class="muted">ID ${esc(w.id)} · ${esc(w.rarity)} · Level ${esc(w.level)} · Ascension ${esc(w.break_level??'Unknown')} · Refinement S${esc(w.refinement)}</p><div class="flex">${engineStats}</div>`:'No W-Engine recorded'}</section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Skills</h3><div class="grid">${skillOrder.map(k=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(b.skills[k]??(imported?'—':1))}</strong></div>`).join('')}</div>${imported?'':'<p class="muted">Mindscape bonuses may affect displayed in-game skill levels.</p>'}</section>`;
+ if(b.observedStats?.length){
+  out+=`<section class="panel"><h3 class="sectionTitle">Character stats · HoYoLAB</h3><div class="grid">${b.observedStats.map(s=>`<div class="tile"><span>${esc(s.stat)}</span><strong>${esc(s.value.toLocaleString('en-US',{maximumFractionDigits:2}))}${s.kind==='pct'?'%':''}</strong></div>`).join('')}</div></section>`;
+ }else{
+  out+=`<section class="panel"><h3 class="sectionTitle">Calculated character stats</h3>${c?`<div class="grid">${c.stats.map(([k,v])=>`<div class="tile"><span>${esc(k)}</span><strong>${esc(statFormat(k,v))}</strong></div>`).join('')}</div><p class="muted">Estimated unbuffed totals from character base stats, W-Engine, disc stats and static 2-piece bonuses. Dynamic passives and combat buffs are excluded. These values update as you edit.</p>`:`<div class="note">Full character totals require Enka's reference definitions. Disc contributions are available offline.</div>`}</section>`;
+ }
+ out+=`<section class="panel"><h3 class="sectionTitle">Equipped sets</h3><div class="flex">${Object.entries(b.set_ids).map(([id,n])=>`<span class="badge">${n}× ${esc(serverName('set',id,DATA.lookup.discs[id]||b.discs.find(d=>d.set_id===+id)?.set||id))}</span>`).join('')||'None recorded'}</div></section>`;
  out+=`<section class="panel"><h3 class="sectionTitle">Drive Discs · Main stats and substats</h3>${equipmentLegend()}<div class="discGrid">${b.discs.slice().sort((a,b)=>a.slot-b.slot).map(d=>`<article class="disc"><h4>Slot ${d.slot} · ${esc(d.rarity)} · +${d.level}</h4><div class="muted">${esc(serverName('set',d.set_id,d.set))}</div>${buildDiscOwnership(d,b.agent_id)}<div class="mainstat">${d.main.map(x=>`${esc(x.stat)} ${esc(x.display)}`).join(', ')}</div><table><tbody>${d.substats.map(s=>`<tr><td>${esc(s.stat)} <small>×${esc(s.rolls??'—')}</small></td><td>${esc(s.display)}</td></tr>`).join('')}</tbody></table></article>`).join('')}</div></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Drive Disc contributions</h3><div class="statRow">${Object.entries(b.gear_only_props_raw).sort((a,b)=>a[0]-b[0]).map(([id,val])=>`<div><label>${esc(label(id))}</label><b>${esc(fmt(id,val))}</b></div>`).join('')||'<span class="muted">No disc stats</span>'}</div><p class="muted">Excludes innate base stats, W-Engine effects and set bonuses. Uses Enka's approximate Drive Disc main-stat formula; substat rolls are exact.</p></section>`;
- out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">Build ${esc(b.build_id)} · ${esc(b.snapshot)} · ${live?'Latest showcase':'Saved build'} · Promotion ${esc(b.promotion)} · Obtained ${b.other?.ObtainmentTimestamp?new Date(b.other.ObtainmentTimestamp*1000).toLocaleDateString('en-US'):'Unknown'}</p></section>`;
+ out+=`<section class="panel"><h3 class="sectionTitle">Drive Disc contributions</h3><div class="statRow">${Object.entries(b.gear_only_props_raw).sort((a,b)=>a[0]-b[0]).map(([id,val])=>`<div><label>${esc(label(id))}</label><b>${esc(fmt(id,val))}</b></div>`).join('')||'<span class="muted">No disc stats</span>'}</div><p class="muted">Main and substat totals from equipped discs.${imported?'':' Enka main stats use an approximate formula.'}</p></section>`;
+ const obtained=b.other?.ObtainmentTimestamp;
+ out+=`<section class="panel"><h3 class="sectionTitle">Snapshot details</h3><p class="muted">${esc(b.source||'JSON import')} · Observed ${observedTime?`<time datetime="${observedTime}" title="${observedTime}">${esc(dateText(observedAt))}</time>`:'date unknown'} · Promotion ${esc(b.promotion??'Unknown')}</p><p class="muted">Build ${esc(b.build_id)}${obtained?' · Obtained '+esc(new Date(obtained*1000).toLocaleDateString('en-US')):''}</p></section>`;
  $('content').innerHTML=out;
 }
 function applyChange(el){const b=current();if(!b)return;const field=el.dataset.field,skill=el.dataset.skill,weapon=el.dataset.weapon,slot=+(el.dataset.disc||0),property=el.dataset.prop,subIdx=el.dataset.sub;
@@ -334,7 +361,7 @@ $('showBuildHistory').addEventListener('change',e=>{
  store();agentList();render();
 });
 $('buildSelect').addEventListener('change',e=>{selectedBuild=e.target.value;render()});
-$('editToggle').onclick=()=>{editing=!editing;render()};
+$('editToggle').onclick=()=>{if(!editing&&current()?.origin==='hoyolab')return $('cloneBtn').onclick();editing=!editing;render()};
 $('cloneBtn').onclick=()=>{const b=current();if(!b)return;const copy=clone(b);copy.build_id=Equipment.newId();editedBuild(copy);copy.snapshot='Custom '+new Date().toLocaleDateString('en-CA');copy.source='Custom build';copy.live=false;builds.push(copy);selectedBuild=copy.build_id;editing=true;store();agentList();render();notify('Created a separate editable copy of this build.');};
 $('newBtn').onclick=()=>{const keys=Object.entries(DATA.lookup.agents).sort((a,b)=>a[1].localeCompare(b[1]));const answer=prompt('Agent name or numeric ID (example: Burnice or 1171):');if(!answer)return;
  const entry=keys.find(([id,n])=>id===answer.trim()||n.toLowerCase()===answer.trim().toLowerCase());if(!entry){notify('Unknown agent. Use the numeric ID of a supported agent or import an Enka export.');return}
@@ -373,8 +400,11 @@ $('importFile').addEventListener('change',async e=>{
   const local=same?accountData():savedFor(uid);
   const merged=Equipment.hydrate(clone(local?.equipment||{}));
   Equipment.mergeBackup(merged,json?.equipment);
-  const mergedBuilds=mergeImportedBuilds(local?.builds||[],incoming,json?.schemaVersion===3);
-  openAccount(uid,{builds:mergedBuilds,equipment:merged,baseline:local?.baseline?.length?local.baseline:json?.baseline||incoming,
+  const isBackup=json?.schemaVersion===3;
+  const mergedBuilds=mergeImportedBuilds(local?.builds||[],incoming,isBackup,merged);
+  const baseline=local?.baseline?.length?local.baseline:json?.baseline||incoming;
+  const hoyolabBaseline=isBackup?(json.baseline||incoming).filter(b=>b.origin==='hoyolab'):[];
+  openAccount(uid,{builds:mergedBuilds,equipment:merged,baseline:HoYoLABImport.mergeBuilds(merged,baseline,hoyolabBaseline),
    showBuildHistory:local?.showBuildHistory,
    profileName:local?.profileName||json?.metadata?.profile_name||json?.owner?.username});
   notify(store()?`Imported ${incoming.length} build entries and merged saved equipment for ${prettyAccount(uid)}.`:'Import loaded. Export JSON to keep a copy outside browser storage.');
@@ -465,8 +495,14 @@ function openAccount(uid,data={},options={}){
  builds=clone(data.builds||[]);
  rawBackup=clone(data.baseline||builds);
  equipment=Equipment.hydrate(clone(data.equipment||{}));
+ const agentNames=new Map(builds.filter(b=>b.origin==='hoyolab').map(b=>[Number(b.agent_id),b.agent]));
  const legacy=!data.equipment;
  for(const b of builds){
+  const name=DATA.lookup.agents[b.agent_id]||agentNames.get(Number(b.agent_id));
+  if(name&&b.agent!==name){
+   if(selectedAgent===b.agent)selectedAgent=name;
+   b.agent=name;
+  }
   refreshDerived(b);
   if(legacy){
    if(b.source&&b.source!=='Enka public data')b.origin='editor';
@@ -565,7 +601,7 @@ function convertSaved(data){
 function uniqueBuildId(builds,b){
  return builds.some(existing=>String(existing.build_id)===String(b.build_id))?Equipment.newId():b.build_id;
 }
-function mergeEnkaBuilds(local,incoming,{observedShowcase,observedSaved}){
+function mergeEnkaBuilds(local,incoming,{observedShowcase,observedSaved},inventory){
  const result=clone(local);
  const keys=new Set(incoming.map(b=>b.syncKey));
  for(const old of result){
@@ -582,14 +618,29 @@ function mergeEnkaBuilds(local,incoming,{observedShowcase,observedSaved}){
    if(b.origin==='showcase')return /^showcase-/.test(String(old.build_id))&&old.snapshot==='Last showcased build';
    return String(old.build_id)===String(b.build_id);
   });
-  if(prior>=0)result[prior]={...b,build_id:result[prior].build_id};
+  if(prior>=0){
+   const previous=result[prior];
+   if(b.origin==='showcase'&&previous.observedAt&&
+      Equipment.buildSnapshotKey(inventory,previous)!==Equipment.buildSnapshotKey(inventory,b)){
+    const snapshot={...previous,origin:'snapshot',live:false,snapshot:'Enka · '+new Date(previous.observedAt).toISOString().slice(0,10)};
+    delete snapshot.syncKey;
+    const key=Equipment.buildSnapshotKey(inventory,snapshot);
+    if(!result.some(entry=>entry.origin==='snapshot'&&entry.source===snapshot.source&&Equipment.buildSnapshotKey(inventory,entry)===key)){
+     snapshot.build_id=uniqueBuildId(result,{build_id:previous.build_id+'-'+previous.observedAt});
+     result.push(snapshot);
+    }
+   }
+   result[prior]={...b,build_id:previous.build_id};
+  }
   else result.push({...b,build_id:uniqueBuildId(result,b)});
  }
  return result;
 }
-function mergeImportedBuilds(local,incoming,isBackup){
- const result=clone(local);
+function mergeImportedBuilds(local,incoming,isBackup,inventory){
+ const hoyolab=isBackup?incoming.filter(b=>b.origin==='hoyolab'):[];
+ const result=HoYoLABImport.mergeBuilds(inventory,local,hoyolab);
  for(const entry of clone(incoming)){
+  if(isBackup&&entry.origin==='hoyolab')continue;
   if(result.some(b=>JSON.stringify(b)===JSON.stringify(entry)))continue;
   if(!isBackup){
    if(entry.live&&entry.origin!=='showcase')entry.snapshot='Imported showcase snapshot';
@@ -647,14 +698,14 @@ async function lookupUid(uid,{force=false}={}){
   const incoming=[...showcase,...saved];
   if(!incoming.length&&!local)throw Error('Enka returned no visible agents. Enable character details in your public showcase or start an empty account');
   const next=Equipment.hydrate(clone(local?.equipment||{}));
-  // Only this endpoint, fetched live for the active UID, can confirm ownership.
+  // A live Enka endpoint is required to confirm ownership from Enka.
   if(observedShowcase)Equipment.observeShowcase(next,showcase,observedAt);
   const observedSaved=savedBuildsAt!==null;
   if(observedSaved)Equipment.observeSavedBuilds(next,saved,savedBuildsAt);
   else if(full?.PlayerInfo&&!owner)Equipment.observeSavedBuilds(next,[],observedAt);
   const visibility={observedShowcase,observedSaved};
-  openAccount(uid,{builds:mergeEnkaBuilds(local?.builds||[],incoming,visibility),equipment:next,
-   baseline:observedShowcase||observedSaved?mergeEnkaBuilds(local?.baseline||[],incoming,visibility):local?.baseline,
+  openAccount(uid,{builds:mergeEnkaBuilds(local?.builds||[],incoming,visibility,next),equipment:next,
+   baseline:observedShowcase||observedSaved?mergeEnkaBuilds(local?.baseline||[],incoming,visibility,next):local?.baseline,
    showBuildHistory:local?.showBuildHistory,
    profileName:full?.PlayerInfo?.SocialDetail?.ProfileDetail?.Nickname||owner?.username||local?.profileName},
    {keepView:force});
@@ -696,4 +747,4 @@ function initializeApp(){
   }else renderSavedAccounts();
  }catch{renderSavedAccounts()}
 }
-</script><script src="./equipment-ui.js"></script><script src="./roster.js"></script><script>initializeApp();</script></body></html>
+</script><script src="./equipment-ui.js"></script><script src="./roster.js"></script><script src="./hoyolab-ui.js"></script><script>initializeApp();</script></body></html>

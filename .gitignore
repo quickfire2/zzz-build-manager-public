@@ -1,0 +1,4 @@
+hoyolab_builds*.json
+ZZZ_*_builds.json
+.venv/
+__pycache__/

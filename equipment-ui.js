@@ -3,6 +3,7 @@ const equipmentRoot = $('equipmentWorkspace');
 const statusNames = {
   available: 'Available · verified in game',
   occupied: 'Equipped · Live showcase',
+  hoyolab: 'Equipped · HoYoLAB',
   'saved-build': 'Equipped · Saved build',
   'ownership-conflict': 'Ownership conflict',
   'last-known': 'Last known owner',
@@ -62,7 +63,7 @@ function badge(status, text = statusNames[status]) {
 
 function equipmentLegend() {
   return `<div class="equipment-legend" aria-label="Equipment status legend">
-    ${['available', 'occupied', 'saved-build', 'last-known', 'ownership-conflict', 'reserved', 'conflict', 'unknown'].map(status => badge(status)).join('')}
+    ${['available', 'occupied', 'hoyolab', 'saved-build', 'last-known', 'ownership-conflict', 'reserved', 'conflict', 'unknown'].map(status => badge(status)).join('')}
   </div>`;
 }
 
@@ -122,7 +123,7 @@ function ownerBadges(id, recipient, conflict = false, references = []) {
     ${reserved ? badge('reserved', 'Reserved for ' + agentName(reserved)) : ''}
     ${recipient && reserved && recipient !== reserved ? badge('conflict', 'Reserved for another agent') : ''}
     ${conflict ? badge('conflict') : ''}
-    ${item?.match === 'pending' ? badge('pending') : ''}
+    ${item?.match === 'pending' || equipment.hoyolabMatches[id] ? badge('pending') : ''}
   </div>${references.length ? `<p class="hint equipment-ref">In loadouts for ${esc(references.join(', '))}</p>` : ''}`;
 }
 
@@ -170,7 +171,7 @@ function inventoryPicker(build, slot) {
     .map(disc => {
       const owner = owners.get(disc.key);
       const reservation = Equipment.reservation(equipment, disc.key);
-      const source = owner.status === 'saved-build' || owner.status === 'ownership-conflict' ? ' · ' + statusNames[owner.status] : '';
+      const source = ['hoyolab', 'saved-build', 'ownership-conflict'].includes(owner.status) ? ' · ' + statusNames[owner.status] : '';
       return [disc.key, `${discTitle(disc)} · ${ownerText(disc.key, owner)}${source}${reservation ?
         ' · Reserved for ' + agentName(reservation) : ''} · ${discLabel(disc)}`];
     });
@@ -258,7 +259,7 @@ function renderInventoryResults() {
     const stats = [...disc.main, ...disc.substats];
     return f.stat ? stats.find(stat => stat.stat === f.stat)?.value ?? -Infinity : disc.main[0]?.value ?? -Infinity;
   };
-  const isPending = disc => disc.match === 'pending' ||
+  const isPending = disc => disc.match === 'pending' || equipment.hoyolabMatches[disc.key] ||
     (disc.match !== 'separate' && Equipment.matchingChoices(equipment, disc.key, index).length > 0);
   const statusMatch = disc => {
     if (!f.status) return true;
@@ -302,11 +303,12 @@ function renderInventoryResults() {
     <p class="hint" role="status">${filtered.length ? `${from + 1}–${Math.min(from + inventoryPageSize, filtered.length)} of ${filtered.length}` : '0'} discs</p>${pagination}</div>` +
     (filtered.length ? `<div class="equipment-grid">${filtered.slice(from, from + inventoryPageSize).map(disc =>
       inventoryCard(disc, agentChoices, references.get(disc.key), index, (selectedDiscs.get(disc.key)?.length || 0) > 1)).join('')}</div>`
-      : `<div class="empty">${discs.length ? 'No discs match these filters.' : 'Refresh Enka or import a scanner JSON export to add discs.'}</div>`);
+      : `<div class="empty">${discs.length ? 'No discs match these filters.' : 'Import HoYoLAB or scanner JSON, or refresh Enka to add discs.'}</div>`);
 }
 
 function inventoryCard(disc, agentChoices, references, index, conflict) {
   const id = disc.key;
+  const review = equipment.hoyolabMatches[id];
   const choices = Equipment.matchingChoices(equipment, id, index);
   const identical = index.get(Equipment.fingerprint(disc))?.length > 1;
   const owner = Equipment.ownership(equipment, id);
@@ -316,6 +318,7 @@ function inventoryCard(disc, agentChoices, references, index, conflict) {
   return `<article class="disc equipment-card">
     <h3>${esc(kindLabel(disc))}</h3><p class="hint">Slot ${esc(disc.slot)} · ${esc(disc.rarity)} · +${esc(disc.level)} · ${esc(discLabel(disc))}</p>
     ${ownerBadges(id, null, conflict, [...(references || [])].map(agentName))}
+    ${owner.status === 'hoyolab' ? `<p class="hint">Observed ${esc(dateText(owner.at))}</p>` : ''}
     ${owner.status === 'saved-build' ? `<p class="hint">${owner.savedAt ?
       'Build saved ' + esc(dateText(owner.savedAt)) : 'Build capture date unavailable'}</p>` : ''}
     ${owner.lastConfirmedAt ? `<p class="hint">Last confirmed on ${esc(agentName(owner.lastAgentId))} · ${esc(dateText(owner.lastConfirmedAt))}</p>` : ''}
@@ -328,9 +331,10 @@ function inventoryCard(disc, agentChoices, references, index, conflict) {
     <label>Reservation<select data-reserve-disc="${esc(id)}" aria-label="${esc('Reservation for '+discLabel(disc))}">
       ${selectOptions([['','Not reserved'],...agentChoices],Equipment.reservation(equipment,id) || '')}
     </select></label>
-    <button type="button" class="btn alt small" data-eq-action="verify" data-id="${esc(id)}">${status}</button>
-    ${(choices.length || disc.match === 'pending') ? `<details class="equipment-reconcile"><summary>Review identical stats</summary>
-      <label>Match this scanner row to<select data-match-target>
+    ${review ? '' : `<button type="button" class="btn alt small" data-eq-action="verify" data-id="${esc(id)}">${status}</button>`}
+    ${(choices.length || review || disc.match === 'pending') ? `<details class="equipment-reconcile"><summary>Review identical stats</summary>
+      ${review ? `<p class="hint">HoYoLAB observed this disc on ${esc(agentName(review.agentId))} · ${esc(dateText(review.at))}.</p>` : ''}
+      <label>Match this observation to<select data-match-target>
         ${selectOptions([['','Keep as a separate disc'],...choices.map(item =>
           [item.key, `${discLabel(item)} · ${ownerText(item.key)}${item.scanNumber ? ' · Scan #' + item.scanNumber : ''}`])],'')}
       </select></label>
@@ -370,7 +374,7 @@ scannerFile.addEventListener('change', async () => {
 
 function summarizeLoadout(build) {
   refreshDerived(build);
-  const stats = calculate(build)?.stats || null;
+  const stats = build.observedStats?.length ? build.observedStats.map(s => [s.stat, s.value]) : calculate(build)?.stats || null;
   const bonuses = [];
   for (const [id, count] of Object.entries(build.set_ids)) {
     const name = serverName('set', id, DATA.lookup.discs[id] || id);
@@ -615,16 +619,17 @@ function conflictChoices() {
     key: 'loadout:' + loadout.id, agentId: loadout.agentId, name: loadout.name,
     discRefs: loadout.discRefs, weapon: loadout.build.weapon
   }));
-  const agents = new Set([...Object.keys(equipment.layouts), ...Object.keys(equipment.savedLayouts)]);
+  const agents = new Set([...Object.keys(equipment.layouts), ...Object.keys(equipment.savedLayouts), ...Object.keys(equipment.hoyolabLayouts)]);
   const currentBuilds = [...agents].flatMap(id => {
     const layout = Equipment.equipmentLayout(equipment, id);
     if (!layout) return [];
     const inferred = layout.status === 'saved-build';
-    const name = inferred ? 'Latest Enka saved build' : layout.status === 'occupied' ? 'Current showcase' : 'Last showcased build';
+    const name = layout.status === 'hoyolab' ? 'Latest HoYoLAB build' :
+      inferred ? 'Latest Enka saved build' : layout.status === 'occupied' ? 'Current showcase' : 'Last showcased build';
     return [{
       key: (inferred ? 'saved-build:' : 'showcase:') + id, agentId: Number(id),
       name, discRefs: layout.slots, sourceStatus: layout.status,
-      weapon: inferred ? layout.weapon : builds.find(b => b.origin === 'showcase' && String(b.agent_id) === id)?.weapon
+      weapon: Object.hasOwn(layout,'weapon') ? layout.weapon : builds.find(b => b.origin === 'showcase' && String(b.agent_id) === id)?.weapon
     }];
   });
   return [...saved, ...currentBuilds].sort((a, b) => agentName(a.agentId).localeCompare(agentName(b.agentId)));
@@ -674,7 +679,7 @@ function conflictReport(selected) {
     const warnings = [];
     if (reserved && uses.some(use=>use.agentId!==reserved)) warnings.push('Reservation needs review');
     if (owner.agentId && uses.some(use=>use.agentId!==owner.agentId)) {
-      warnings.push((owner.status === 'occupied' ? 'Borrow from ' : 'Check ') + agentName(owner.agentId));
+      warnings.push((['occupied', 'hoyolab'].includes(owner.status) ? 'Borrow from ' : 'Check ') + agentName(owner.agentId));
     }
     if (!item || ['unknown','last-known','saved-build','ownership-conflict'].includes(owner.status)) warnings.push('Verify equipment in game');
     if (ambiguous) warnings.push('Review identical stats');
@@ -713,7 +718,7 @@ function renderChecklist() {
 
 function stepIsConfirmed(id, agentId, after) {
   const owner = Equipment.ownership(equipment, id);
-  return Boolean(agentId && owner.status === 'occupied' && owner.agentId === agentId && owner.at > after);
+  return ['occupied', 'hoyolab'].includes(owner.status) && owner.agentId === agentId && owner.at > after;
 }
 
 function originalEquipment(plan) {
@@ -787,7 +792,7 @@ function checklistStep(plan, step, restore) {
       <div><dt>To</dt><dd>${esc(destination)}${suffix[step.destinationStatus] || ''}</dd></div></dl>
     ${disc ? `<p class="mainstat">${esc(statsLine(disc.main))}</p><p>${esc(statsLine(disc.substats,true)||'No substats')}</p>` : ''}
     <div class="flex">${plan.completed[step.id] ? badge('reported', 'Completed in game · reported') : ''}
-      ${verified ? badge('occupied', 'Transfer confirmed by Enka') : ''}
+      ${verified ? badge(owner.status, 'Transfer confirmed by ' + (owner.status === 'hoyolab' ? 'HoYoLAB' : 'Enka')) : ''}
       ${disputed ? badge('ownership-conflict') : ''}
       ${step.verifyOnly ? badge('last-known','Check if already equipped') : ''}
       ${reservingAgent && step.to && reservingAgent!==step.to ? badge('reserved','Reserved for '+agentName(reservingAgent)) : ''}</div>

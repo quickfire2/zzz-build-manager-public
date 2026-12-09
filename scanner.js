@@ -124,6 +124,6 @@ const ScannerImport = (() => {
     return {rows: normalized, invalid};
   }
 
-  return {read};
+  return {read, parseStat, normalizeNumber};
 })();
 if (typeof module !== 'undefined') module.exports = ScannerImport;

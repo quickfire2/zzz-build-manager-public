@@ -39,6 +39,7 @@
 }
 .status-available { color: #b8f2ce; background: #163a32; border-color: #497c62; }
 .status-occupied { color: #b9ebff; background: #17374b; border-color: #4b7f9a; }
+.status-hoyolab { color: #d8d0ff; background: #322b57; border-color: #7665ab; }
 .status-saved-build { color: #d1d9ff; background: #2a3559; border-color: #697bac; }
 .status-last-known, .status-reported { color: #ffe3a3; background: #40341e; border-color: #917348; }
 .status-reserved { color: #e6d7ff; background: #382d53; border-color: #8269a8; }
@@ -115,6 +116,13 @@
 .loadout-dialog h2 { margin: 0 0 14px; }
 .loadout-dialog label { margin-bottom: 12px; }
 .loadout-dialog textarea { resize: vertical; }
+.import-preview { width: min(600px, calc(100% - 24px)); max-height: calc(100% - 24px); }
+.import-preview details { margin: 12px 0; }
+.import-preview summary { cursor: pointer; }
+.import-preview .actions { margin-bottom: 0; }
+.import-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: 8px; }
+.import-counts > div { padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #152137; }
+.import-counts dd { margin: 3px 0 0; font-size: 20px; font-weight: 650; }
 .loadout-layout {
   display: grid;
   grid-template-columns: minmax(160px, .7fr) minmax(0, 3fr);

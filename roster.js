@@ -84,7 +84,7 @@
     }).join('');
     const empty = document.getElementById('rosterEmpty');
     empty.hidden = matched.length>0;
-    empty.textContent = names.length ? 'No agents match your search.' : 'No agents yet. Import JSON or add an agent to create your roster.';
+    empty.textContent = names.length ? 'No agents match your search.' : 'No agents yet. Import HoYoLAB or JSON, or add an agent manually.';
   }
   function updateUrl(agentId) {
     try {
