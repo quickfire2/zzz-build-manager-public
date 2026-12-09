@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const test = require('node:test');
+const vm = require('node:vm');
 const Equipment = require('../equipment');
 const HoYoLABImport = require('../hoyolab');
 
@@ -31,6 +33,17 @@ const ref = (account, agentId) => current(account, agentId).discs[0].inventoryRe
 const showcase = (build, item, uid, observedAt) => ({
   ...build, build_id: 'showcase-' + build.agent_id, origin: 'showcase', live: true,
   observedAt, discs: [{...item, uid, inventoryRef: null}]
+});
+
+test('an older cached scanner script produces one reload error for the whole import', () => {
+  const source = fs.readFileSync(require.resolve('../hoyolab'), 'utf8');
+  const scanner = {read() {}};
+  const importer = vm.runInNewContext(source + '\nHoYoLABImport', {Equipment, ScannerImport: scanner});
+  const parsed = importer.read(input(5, [avatar(1, [disk()]), avatar(2, [])]), options);
+  assert.equal(parsed.agentsFound, 2);
+  assert.equal(parsed.builds.length, 0);
+  assert.equal(parsed.errors.length, 1);
+  assert.match(parsed.errors[0], /scripts are out of date.*reload/);
 });
 
 test('validates headers and rows and normalizes the genshin.py version 1 schema', () => {

@@ -117,7 +117,11 @@ const HoYoLABImport = ((Equipment, ScannerImport) => {
     if (!agents.length) errors.push('The export must contain at least one agent.');
     const builds = [];
     const ids = new Set();
-    if (at && json?.schema_version === 1) {
+    const importReady = typeof ScannerImport?.parseStat === 'function' &&
+      typeof ScannerImport?.normalizeNumber === 'function' && typeof Equipment?.observeHoYoLAB === 'function';
+    if (!importReady) {
+      errors.push('The HoYoLAB import scripts are out of date. Press Ctrl+F5 (Windows) or Cmd+Shift+R (Mac) to reload, then try again.');
+    } else if (at && json?.schema_version === 1) {
       for (const [index, row] of agents.entries()) {
         try {
           const build = avatar(row, at, lookup, subValues);
